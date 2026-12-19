@@ -20,7 +20,7 @@ import {
 import { compactChat } from '../ai/compact'
 import { messagesPage, setUnread } from '../lib/agents/db'
 import { clearWorkspace, resolveInWorkspace, outputsDir } from '../lib/sandbox'
-import { readFile as fsReadFile, stat as fsStat } from 'node:fs/promises'
+import { openInside } from '../lib/safe-fs'
 import type { ChatMode } from '../../shared/types'
 import { MODEL_IDS } from '../../shared/models'
 
@@ -95,15 +95,21 @@ chats.get('/:id/files/:name', async (c) => {
   }
   const root = outputsDir(id)
   if (abs !== root && !abs.startsWith(root + '/')) return c.json({ error: 'bad path' }, 400)
-  const st = await fsStat(abs).catch(() => null)
-  if (!st?.isFile()) return c.json({ error: 'not found' }, 404)
-  const buf = await fsReadFile(abs)
+  // Opened through lib/safe-fs: a link the sandbox left in outputs that leads anywhere else is not served.
+  const fh = await openInside(abs, root).catch(() => null)
+  if (!fh) return c.json({ error: 'not found' }, 404)
+  let buf: Buffer<ArrayBuffer>
+  try {
+    buf = (await fh.readFile()) as Buffer<ArrayBuffer> // a plain ArrayBuffer underneath
+  } finally {
+    await fh.close().catch(() => {})
+  }
   const ext = (name.split('.').pop() || '').toLowerCase()
   return new Response(buf, {
     headers: {
       'Content-Type': DOWNLOAD_MIME[ext] || 'application/octet-stream',
       'Content-Disposition': `attachment; filename="${name.replace(/[\r\n"]/g, '')}"`,
-      'Content-Length': String(st.size),
+      'Content-Length': String(buf.length),
       'Cache-Control': 'private, no-store',
     },
   })

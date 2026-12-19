@@ -7,7 +7,7 @@
  * page itself and strips ads with uBlock Origin filter lists. Output is capped
  * before re-entering context.
  */
-import { writeFile } from 'node:fs/promises'
+import { writeInside } from '../lib/safe-fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { fetchRaw, classifyDoc, extractHtml } from '../lib/web-fetch'
@@ -121,7 +121,7 @@ async function persistFullDoc(chatId: string | undefined, url: string, markdown:
     await ensureWorkspace(chatId)
     const h = createHash('sha1').update(url).digest('hex').slice(0, 10)
     const file = `_web_${h}.md`
-    await writeFile(join(workingDir(chatId), file), markdown, 'utf8')
+    await writeInside(join(workingDir(chatId), file), workingDir(chatId), markdown)
     return `/home/libera/${file}`
   } catch {
     return null
@@ -134,7 +134,7 @@ async function persistHtml(chatId: string | undefined, url: string, html: string
     await ensureWorkspace(chatId)
     const h = createHash('sha1').update(url).digest('hex').slice(0, 10)
     const file = `_web_${h}.html`
-    await writeFile(join(workingDir(chatId), file), html, 'utf8')
+    await writeInside(join(workingDir(chatId), file), workingDir(chatId), html)
     return `/home/libera/${file}`
   } catch {
     return null
@@ -617,7 +617,8 @@ async function convertDocViaSandbox(
   }
   await ensureWorkspace(chatId)
   const file = `_doc${ext}`
-  await writeFile(join(workingDir(chatId), file), buffer)
+  // a fixed name the sandbox knows: it is put there through lib/safe-fs, which replaces a link left there instead of writing through it
+  await writeInside(join(workingDir(chatId), file), workingDir(chatId), buffer)
   // MarkItDown reads the local file we just wrote — no network needed, so run this
   // conversion explicitly offline regardless of the sandbox's default network mode.
   const py =

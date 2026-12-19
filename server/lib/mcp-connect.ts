@@ -165,6 +165,42 @@ export async function listTools(url: string, bearer: string | null): Promise<Con
 }
 
 /** What a server says when asked for its tools: the tools, "sign in first", or why it could not be read. */
+/** Brokers' own sites: a trading connector of theirs is never added as a custom connector. */
+const BROKER_DOMAINS = [
+  'robinhood.com',
+  'alpaca.markets',
+  'interactivebrokers.com',
+  'ibkr.com',
+  'tradier.com',
+  'schwab.com',
+  'schwabapi.com',
+  'etrade.com',
+  'webull.com',
+  'tastytrade.com',
+  'tradestation.com',
+  'public.com',
+  'firstrade.com',
+]
+
+/**
+ * Why this address may not be a custom connector, or null. A connector's tools are called by the AI provider
+ * itself, so this server never sees the calls: a broker's own trading connector added here would let an agent
+ * place an order with no card and no approval — the one thing the app never allows. A broker is connected in
+ * Apps → Brokers, where every order is a card the person approves.
+ */
+export function connectorRefusal(url: string): string | null {
+  let host = ''
+  try {
+    host = new URL(url.trim()).hostname.toLowerCase().replace(/\.$/, '')
+  } catch {
+    return null
+  }
+  const hit = BROKER_DOMAINS.find((d) => host === d || host.endsWith(`.${d}`))
+  return hit
+    ? `${host} is a broker's own address: a broker is connected in Apps → Brokers, where every order is a card you approve — not as a custom connector, whose orders nobody would see first`
+    : null
+}
+
 export async function probe(url: string, bearer?: string | null): Promise<Probe> {
   try {
     return { kind: 'tools', tools: await listTools(url, bearer ?? null) }
@@ -457,6 +493,7 @@ export async function connectorsForRun(userId: string, ids?: string[] | null): P
   for (const c of await listConnectors(userId)) {
     if (ids != null ? !ids.includes(c.id) : !c.enabled) continue
     if (c.status !== 'active') continue
+    if (connectorRefusal(c.url)) continue // (one added before brokers were refused is never handed to the AI)
     try {
       out.push({ label: c.label, url: c.url, description: c.description, allowedTools: c.allowedTools, authorization: await bearerFor(userId, c.id) })
     } catch {

@@ -1404,8 +1404,51 @@ export async function countAdmins(): Promise<number> {
 export async function listUsers(): Promise<User[]> {
   return (await stmtListUsers.all<UserRow>()).map(toUser)
 }
+/**
+ * Delete a user and everything kept for them: conversations, memory, settings — and every connection and key
+ * that could act for them (broker links and logins, the Grok sign-in, API keys, connector tokens, paired
+ * browsers). The caller first lets their workers and copies go without trading (routes/admin.ts).
+ */
 export async function deleteUser(id: string): Promise<void> {
+  // Rows of parts that may not be set up on every server go first, each on its own: one missing table must not
+  // keep a user — or their keys — from being deleted.
+  for (const sql of [
+    `DELETE FROM turn_research WHERE chat_id IN (SELECT id FROM chats WHERE user_id = ?)`,
+    `DELETE FROM api_keys WHERE owner = ?`,
+    `DELETE FROM invites WHERE inviter_id = ? AND used_by IS NULL`,
+    `DELETE FROM copy_grants WHERE leader_id = ? OR follower_id = ?`,
+    `DELETE FROM fed_leaders WHERE user_id = ?`,
+    `DELETE FROM fed_invites WHERE leader_id = ?`,
+    `DELETE FROM fed_outbox WHERE leader_id = ?`,
+    `DELETE FROM fed_peers WHERE leader_id = ?`,
+    `DELETE FROM table_jobs WHERE user_id = ?`,
+    `DELETE FROM workspaces WHERE user_id = ?`,
+    `DELETE FROM agent_folders WHERE user_id = ?`,
+    `DELETE FROM agent_groups WHERE user_id = ?`,
+  ])
+    await transaction(async (q) => {
+      await q(sql, sql.includes('OR follower_id') ? [id, id] : [id])
+    }).catch(() => {})
   await transaction(async (q) => {
+    // what could act for them
+    await q(`DELETE FROM robinhood_links WHERE user_id = ?`, [id])
+    await q(`DELETE FROM broker_credentials WHERE user_id = ?`, [id])
+    await q(`DELETE FROM xai_subscriptions WHERE user_id = ?`, [id])
+    await q(`DELETE FROM mcp_servers WHERE user_id = ?`, [id])
+    await q(`DELETE FROM bridge_tokens WHERE user_id = ?`, [id])
+    await q(`DELETE FROM watchers WHERE user_id = ?`, [id])
+    // their trading records
+    for (const t of ['worker_orders', 'worker_fills', 'worker_events'])
+      await q(`DELETE FROM ${t} WHERE worker_id IN (SELECT id FROM workers WHERE user_id = ?)`, [id])
+    await q(`DELETE FROM workers WHERE user_id = ?`, [id])
+    await q(`DELETE FROM worker_limits WHERE user_id = ?`, [id])
+    await q(`DELETE FROM worker_groups WHERE user_id = ?`, [id])
+    await q(`DELETE FROM order_tickets WHERE user_id = ?`, [id])
+    await q(`DELETE FROM rh_orders WHERE user_id = ?`, [id])
+    await q(`DELETE FROM holding_levels WHERE user_id = ?`, [id])
+    await q(`DELETE FROM watchlist WHERE user_id = ?`, [id])
+    await q(`DELETE FROM ai_wakes WHERE user_id = ?`, [id])
+    await q(`DELETE FROM skills WHERE user_id = ?`, [id])
     await q(`DELETE FROM chats WHERE user_id = ?`, [id]) // messages cascade via chat FK
     await q(`DELETE FROM memory WHERE user_id = ?`, [id])
     await q(`DELETE FROM projects WHERE user_id = ?`, [id])
@@ -2233,7 +2276,7 @@ const stmtInsertRun = prepare(
 )
 const stmtListRuns = prepare(`SELECT * FROM task_runs WHERE task_id = ? ORDER BY created_at DESC LIMIT 50`)
 const stmtUnreadCount = prepare(`SELECT COUNT(*) AS n FROM task_runs WHERE user_id = ? AND read = 0`)
-const stmtMarkRunRead = prepare(`UPDATE task_runs SET read = 1 WHERE id = ?`)
+const stmtMarkRunRead = prepare(`UPDATE task_runs SET read = 1 WHERE id = ? AND user_id = ?`)
 const stmtMarkUserRunsRead = prepare(`UPDATE task_runs SET read = 1 WHERE user_id = ?`)
 
 export async function addTaskRun(r: {
@@ -2265,8 +2308,8 @@ export async function unreadRunCount(userId: string): Promise<number> {
   const r = await stmtUnreadCount.get<{ n: number }>(userId)
   return r?.n ?? 0
 }
-export async function markRunRead(id: string): Promise<void> {
-  await stmtMarkRunRead.run(id)
+export async function markRunRead(id: string, userId: string): Promise<void> {
+  await stmtMarkRunRead.run(id, userId)
 }
 export async function markAllRunsRead(userId: string): Promise<void> {
   await stmtMarkUserRunsRead.run(userId)

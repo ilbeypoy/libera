@@ -11,12 +11,17 @@
 > - The sites it reads through your browser and the AI account you connect have **terms of their own**: a
 >   site or a provider can block or close your account.
 > - On **somebody else's installation**, your broker connection and your data are in their hands.
+> - **It may have security holes.** It has not been audited. Test it first in a closed, isolated
+>   environment, and make your own changes before you trust it with real accounts. Securing an installation
+>   is entirely your job: its authors accept **no responsibility for its security**.
 >
 > Read the [disclaimer](DISCLAIMER.md) and the [notice](NOTICE) before you connect anything. If you do not
 > accept them, do not use it.
 >
 > **Türkçe:** Libera bir banka değildir ve yatırım tavsiyesi vermez; kişisel bir hobi projesidir. Tüm
-> kararlar, kazançlar ve zararlar kullanıcıya aittir. Ayrıntı: [Türkçe not](DISCLAIMER.md#türkçe).
+> kararlar, kazançlar ve zararlar kullanıcıya aittir. Güvenlik açıkları içerebilir: gerçek hesaplar
+> bağlanmadan önce kapalı ve güvenli bir ortamda test edilmeli, gerekirse kendi geliştirmelerinizi
+> yapmalısınız; güvenlikten doğan hiçbir sorumluluk kabul edilmez. Ayrıntı: [Türkçe not](DISCLAIMER.md#türkçe).
 
 Self-hosted AI agents for your own investing: research, a live view of your brokerage accounts, an order
 ticket, plans that run by themselves, and private copy trading between people who each keep their own
@@ -36,6 +41,7 @@ account. You install it on your own machine, connect your own accounts, and ever
     [Copy trading](#copy-trading) · [Apps and settings](#apps-and-settings) ·
     [The browser extension](#the-browser-extension) · [More than one person](#more-than-one-person)
 - [How it stays in your hands](#how-it-stays-in-your-hands)
+- [Security](#security)
 - [Install](#install)
 - [Configuration](#configuration)
 - [How it is built](#how-it-is-built)
@@ -290,6 +296,28 @@ None of this makes it safe. Watch your account in your broker's own app.
 
 ---
 
+## Security
+
+**Libera has not been audited for security, and it may have vulnerabilities** — in its own code, in what it
+depends on, and in how an installation is set up. It holds connections that can place real trades, keys to
+paid services and your conversations.
+
+- **Test it first in a closed, isolated environment** — a machine and a network of your own, with paper or
+  empty accounts — before you connect a real brokerage account or real keys.
+- **Securing an installation is the job of whoever runs it**: the machine, the network and firewall, TLS,
+  the database and its backups, the Docker host the code sandbox runs on, the browser the extension lives
+  in, every key and password, and who has access to any of them. If you need more protection than the
+  software gives, **add it yourself** — with your own review and your own changes — or do not use it.
+- Do not open an installation to the public internet unless you have secured it for that. Watch your
+  broker's own app for orders you did not place.
+- Found a vulnerability? See [SECURITY.md](SECURITY.md).
+
+**Its authors give no assurance that it is secure and accept no responsibility for any breach, unauthorised
+access, unauthorised order, or loss or disclosure of data** — see [section 11 of the
+disclaimer](DISCLAIMER.md#11-security).
+
+---
+
 ## Install
 
 You need **Node.js 20.10 or newer**, **pnpm**, **PostgreSQL 16**, and — for the code sandbox — **Docker**.
@@ -406,8 +434,9 @@ It is unfinished. Among the things you should know:
 - **A trade made directly at the broker**, outside Libera, is seen by polling — later than one made inside.
 - **US stocks only**, regular and extended hours; no options, no futures, no crypto.
 - **Market data and AI output can be wrong.** Check what matters.
-- **Security has not been audited.** It holds credentials that can place real trades: run it on a machine
-  you control, behind TLS, for people you trust.
+- **Security has not been audited** (see [Security](#security)). It holds credentials that can place real
+  trades: test it in an isolated environment first, then run it on a machine you control, behind TLS, for
+  people you trust.
 - **The pages are in English.** Agents answer in the language you write to them in.
 
 ---

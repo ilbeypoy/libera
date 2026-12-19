@@ -26,7 +26,8 @@
  * Both belong to that one agent of that one user; a temporary chat gets neither.
  */
 import { execFile } from 'node:child_process'
-import { mkdir, writeFile, readFile, readdir, stat, rm, chmod } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, readdir, stat, lstat, rm, chmod } from 'node:fs/promises'
+import { writeInside } from './safe-fs'
 import { randomBytes } from 'node:crypto'
 import { join, resolve, isAbsolute } from 'node:path'
 import { env } from '../env'
@@ -269,7 +270,7 @@ export async function bindAgentSandbox(chatId: string, agentId: string, earlier:
     `To keep something for good, copy it into ${AGENT_MOUNT}.\n\n` +
     (have.length ? have.map((c) => `## ${c.title.replace(/\s+/g, ' ').slice(0, 80)} — ${new Date(c.at).toISOString().slice(0, 10)}\nid: ${c.id}\n${c.files.slice(0, 40).map((f) => `- ${CHATS_MOUNT}/${c.id}/${f}`).join('\n')}${c.files.length > 40 ? `\n- … ${c.files.length - 40} more` : ''}`).join('\n\n') : '(none with files yet)') +
     '\n'
-  await writeFile(join(dir, '_chats.md'), index, 'utf8').catch(() => {})
+  await writeInside(join(dir, '_chats.md'), dir, index).catch(() => {})
 }
 
 export async function ensureWorkspace(chatId: string): Promise<string> {
@@ -329,6 +330,15 @@ export async function recordManifest(chatId: string, entry: ManifestEntry): Prom
 /** Map a container path (or a path relative to the /home/libera cwd) to its host
  *  path, refusing anything that escapes the chat's own dirs. */
 export function resolveInWorkspace(chatId: string, p: string, agentId?: string | null): string {
+  return resolveInWorkspaceAt(chatId, p, agentId).abs
+}
+
+/**
+ * The same, with the folder the path must stay in (`base`). This checks the path as TEXT only: the sandbox can
+ * leave a symbolic link in its folders, so the file itself is opened through ./safe-fs (readInside / openInside /
+ * writeInside / copyInside) with this `base` — never with a plain readFile/writeFile.
+ */
+export function resolveInWorkspaceAt(chatId: string, p: string, agentId?: string | null): { abs: string; base: string } {
   const root = workspaceDir(chatId)
   const norm = p.replace(/\/+$/, '')
   // The agent's own folder, and its earlier conversations (only for a conversation that is bound to an agent).
@@ -338,7 +348,7 @@ export function resolveInWorkspace(chatId: string, p: string, agentId?: string |
     const base = agentFilesDir(bound.agentId)
     const abs = resolve(base, norm.slice(AGENT_MOUNT.length).replace(/^\//, ''))
     if (abs !== base && !abs.startsWith(base + '/')) throw new Error('path escapes workspace')
-    return abs
+    return { abs, base }
   }
   if (norm.startsWith(CHATS_MOUNT + '/')) {
     const [id, sub, ...rest] = norm.slice(CHATS_MOUNT.length + 1).split('/')
@@ -346,14 +356,14 @@ export function resolveInWorkspace(chatId: string, p: string, agentId?: string |
     const base = join(workspaceDir(id), sub)
     const abs = resolve(base, rest.join('/'))
     if (abs !== base && !abs.startsWith(base + '/')) throw new Error('path escapes workspace')
-    return abs
+    return { abs, base }
   }
   for (const m of SANDBOX_MOUNTS) {
     if (norm === m.container || norm.startsWith(m.container + '/')) {
       const base = join(root, m.sub)
       const abs = resolve(base, norm.slice(m.container.length).replace(/^\//, ''))
       if (abs !== base && !abs.startsWith(base + '/')) throw new Error('path escapes workspace')
-      return abs
+      return { abs, base }
     }
   }
   // Bare/relative paths resolve against the working dir (cwd = /home/libera).
@@ -361,7 +371,7 @@ export function resolveInWorkspace(chatId: string, p: string, agentId?: string |
   const base = join(root, 'home')
   const abs = resolve(base, p)
   if (abs !== base && !abs.startsWith(base + '/')) throw new Error('path escapes workspace')
-  return abs
+  return { abs, base }
 }
 
 export interface WorkspaceFile {
@@ -384,7 +394,7 @@ export async function listWorkspace(chatId: string): Promise<WorkspaceFile[]> {
     for (const name of names) {
       if (name.startsWith('.') || name.startsWith('_run')) continue
       try {
-        const s = await stat(join(d, name))
+        const s = await lstat(join(d, name)) // a link the sandbox left is not listed (and not followed)
         if (s.isFile()) out.push({ name, dir: m.sub, path: `${m.container}/${name}`, size: s.size, modified: s.mtimeMs })
       } catch {
         /* ignore races */
@@ -512,8 +522,15 @@ export async function runInSandbox(opts: RunOpts): Promise<SandboxRunResult> {
       ]
     : []
 
+  // A name of its own, so the container itself can be stopped: killing the docker client alone leaves it running.
+  const name = `lb-run-${randomBytes(6).toString('hex')}`
+  const quota = diskBytes(env.SANDBOX_DISK)
+  const writable = [join(work, 'home'), join(work, 'outputs'), ...(bound ? [agentFilesDir(bound.agentId)] : [])]
   const args = [
     'run', '--rm', '-i',
+    '--name', name,
+    // no single file larger than the run may add in all
+    '--ulimit', `fsize=${quota}:${quota}`,
     // identity & privilege
     '--user', '65534:65534',
     '--cap-drop', 'ALL',
@@ -545,15 +562,42 @@ export async function runInSandbox(opts: RunOpts): Promise<SandboxRunResult> {
     Math.max(1000, opts.timeoutMs ?? env.SANDBOX_TIMEOUT_MS),
     env.SANDBOX_TIMEOUT_MAX_MS,
   )
-  const { code, stdout, stderr, timedOut } = await execDockerAbortable(args, opts.signal, timeoutMs)
+  // The folders the run can write to are on the host's own disk: a run that keeps writing could fill it (and stop
+  // the database with it). What it adds is measured every few seconds; past the limit the run is stopped. (A
+  // folder already over the limit can still be cleaned up: only growth counts.)
+  const startUse = await diskUse(writable)
+  let overDisk = false
+  const stop = new AbortController()
+  const onOuterAbort = () => stop.abort()
+  opts.signal?.addEventListener('abort', onOuterAbort, { once: true })
+  if (opts.signal?.aborted) stop.abort()
+  const watch = setInterval(() => {
+    void diskUse(writable).then((n) => {
+      if (n - startUse > quota && !overDisk) {
+        overDisk = true
+        stop.abort()
+      }
+    })
+  }, DISK_POLL_MS)
+  let res: { code: number | null; stdout: string; stderr: string; timedOut: boolean }
+  try {
+    res = await execDockerAbortable(args, stop.signal, timeoutMs, name)
+  } finally {
+    clearInterval(watch)
+    opts.signal?.removeEventListener('abort', onOuterAbort)
+  }
+  const { code, stdout, timedOut } = res
+  const stderr = overDisk
+    ? `${res.stderr}\n[stopped: this run wrote more than ${env.SANDBOX_DISK} into its folders — delete what is not needed, and write less]`
+    : res.stderr
   return {
-    ok: code === 0 && !timedOut,
+    ok: code === 0 && !timedOut && !overDisk,
     exitCode: code,
     // Never SILENTLY drop output: an oversized stream is written IN FULL to a file in
     // the chat's working dir and the returned text says exactly where the rest lives.
     stdout: await clipWithSpill(opts.chatId, 'stdout', stdout),
     stderr: await clipWithSpill(opts.chatId, 'stderr', stderr),
-    timedOut,
+    timedOut: timedOut && !overDisk,
     durationMs: Date.now() - started,
   }
 }
@@ -564,7 +608,7 @@ async function clipWithSpill(chatId: string, stream: 'stdout' | 'stderr', s: str
   if (s.length <= MAX_OUTPUT) return s
   const file = `_${stream}_${Date.now().toString(36)}.txt`
   try {
-    await writeFile(join(workingDir(chatId), file), s, 'utf8')
+    await writeInside(join(workingDir(chatId), file), workingDir(chatId), s)
     return (
       s.slice(0, MAX_OUTPUT) +
       `\n…[${stream} truncated here — the COMPLETE ${s.length}-char output was saved to ` +
@@ -576,23 +620,52 @@ async function clipWithSpill(chatId: string, stream: 'stdout' | 'stderr', s: str
   }
 }
 
-/** docker run with both a hard timeout AND AbortSignal (kills the container child). */
+const DISK_POLL_MS = 3000
+
+/** "4g", "512m", "100k" or bytes → bytes (a bad value means 4 GiB). */
+export function diskBytes(v: string): number {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*([kmgt]?)b?\s*$/i.exec(v)
+  if (!m) return 4 * 1024 ** 3
+  const n = Number(m[1]) * 1024 ** ' kmgt'.indexOf((m[2] || ' ').toLowerCase())
+  return Math.max(1024 * 1024, Math.floor(n))
+}
+
+/** Bytes the folders take on disk (links are not followed). */
+async function diskUse(dirs: string[]): Promise<number> {
+  return new Promise((done) => {
+    execFile('du', ['-s', '-B1', '-x', '--', ...dirs], { timeout: 10_000 }, (_err, out) => {
+      done(String(out ?? '').split('\n').reduce((a, l) => a + (Number(l.split('\t')[0]) || 0), 0))
+    })
+  })
+}
+
+/** docker run with both a hard timeout AND AbortSignal. Either one stops the container itself, by its name. */
 function execDockerAbortable(
   args: string[],
   signal?: AbortSignal,
   timeoutMs = env.SANDBOX_TIMEOUT_MS,
+  name?: string,
 ): Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }> {
   return new Promise((resolvePromise) => {
     let timedOut = false
+    const stopContainer = () => {
+      if (name) execFile('docker', ['kill', name], { timeout: 30_000 }, () => {})
+    }
     // (taken off again when the run ends: a long turn makes many runs on one signal, and listeners left behind pile up)
-    const kill = () => child.kill('SIGKILL')
+    const kill = () => {
+      child.kill('SIGKILL')
+      stopContainer()
+    }
     const child = execFile(
       'docker',
       args,
       { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' },
       (err, stdout, stderr) => {
         const killed = Boolean(err && (err as NodeJS.ErrnoException & { killed?: boolean }).killed)
-        if (killed) timedOut = true
+        if (killed) {
+          timedOut = true
+          stopContainer() // the client was killed (on the clock or by the abort): the container would run on
+        }
         const code =
           err && typeof (err as { code?: unknown }).code === 'number'
             ? (err as { code: number }).code
@@ -624,7 +697,7 @@ export async function runScript(
   const file = `_run_${randomBytes(5).toString('hex')}.${lang === 'python' ? 'py' : 'sh'}`
   const host = join(workingDir(chatId), file)
   // The AI's script lands in the working dir (cwd = /home/libera on the host).
-  await writeFile(host, code, 'utf8')
+  await writeInside(host, workingDir(chatId), code)
   const argv = lang === 'python' ? ['python3', `/home/libera/${file}`] : ['bash', `/home/libera/${file}`]
   try {
     return await runInSandbox({ chatId, agentId: opts.agentId, argv, signal: opts.signal, egress: opts.egress, timeoutMs: opts.timeoutMs })

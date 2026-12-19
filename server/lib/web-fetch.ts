@@ -15,7 +15,7 @@ import { JSDOM } from 'jsdom'
 import { Readability } from '@mozilla/readability'
 import TurndownService from 'turndown'
 import { FiltersEngine } from '@ghostery/adblocker'
-import { guardFetchUrl } from './url-guard'
+import { guardFetchUrl, guardedLookup, isPrivateIp } from './url-guard'
 
 export interface WebFetchResult {
   ok: boolean
@@ -547,6 +547,11 @@ export async function fetchRaw(rawUrl: string, opts: { signal?: AbortSignal } = 
       responseType: 'buffer',
       followRedirect: true,
       maxRedirects: 5,
+      // the address connected to is checked as well, not only the one the guard saw (DNS rebinding)
+      dnsLookup: guardedLookup,
+      // got-scraping leaves certificates unchecked by default: a page whose certificate does not hold is not read
+      // (it could be anyone's in between — or, through a name that changed its answer, a service inside the network)
+      https: { rejectUnauthorized: true },
       timeout: { request: TIMEOUT_MS },
       throwHttpErrors: false,
       retry: { limit: 1 },
@@ -562,6 +567,9 @@ export async function fetchRaw(rawUrl: string, opts: { signal?: AbortSignal } = 
         ],
       },
     })
+    // The HTTP/2 path looks the name up on its own: whatever the connection ended at, an answer that came from a
+    // private or reserved address is never handed over.
+    if (res.ip && isPrivateIp(res.ip)) return fail('refused: the address connected to is private/reserved')
     const status = res.statusCode
     const finalUrl = res.url || guarded.url
     const contentType = String(res.headers['content-type'] ?? '')

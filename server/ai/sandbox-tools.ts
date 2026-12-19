@@ -20,7 +20,7 @@
  * no DB, no host FS, no other chats; network only via the fail-closed allowlist
  * egress proxy (PyPI / npm / EODHD — SANDBOX_EGRESS_ALLOW), or none at all.
  */
-import { writeFile, readFile } from 'node:fs/promises'
+import { readInside, writeInside } from '../lib/safe-fs'
 import { join } from 'node:path'
 import { getOhlc } from '../lib/eodhd'
 import { getFundamentalsRaw, getQuote } from '../lib/eodhd'
@@ -29,7 +29,7 @@ import {
   ensureWorkspace,
   workingDir,
   listWorkspace,
-  resolveInWorkspace,
+  resolveInWorkspaceAt,
   runScript,
   dockerAvailable,
   type SandboxRunResult,
@@ -258,8 +258,9 @@ export async function executeSandboxTool(
       return { output: { ok: false, error: msg }, event: ev('read_file', 'error', 'use run_bash cat for /mnt paths') }
     }
     try {
-      const abs = resolveInWorkspace(chatId, rawPath, ctx.agent?.id)
-      const buf = await readFile(abs, 'utf8')
+      const { abs, base } = resolveInWorkspaceAt(chatId, rawPath, ctx.agent?.id)
+      // (a link the sandbox left that leads out of its folders is refused here — see lib/safe-fs)
+      const buf = await readInside(abs, base, 'utf8')
       const allLines = buf.split('\n')
       // split() yields a trailing '' for an empty file or a trailing newline — drop it so the
       // reported line count is accurate (empty file → 0, "a\nb\n" → 2, not 1/3).
@@ -379,7 +380,7 @@ async function dataFetch(args: Record<string, unknown>, chatId: string): Promise
         }
       }
       const file = safeName(String(args.filename || `${tag}_${timeframe}.csv`))
-      await writeFile(join(dir, file), lines.join('\n') + '\n', 'utf8')
+      await writeInside(join(dir, file), dir, lines.join('\n') + '\n')
       return {
         output: {
           ok: true,
@@ -442,7 +443,7 @@ async function dataFetch(args: Record<string, unknown>, chatId: string): Promise
         data = await fetchOne(symbols[0])
       }
       const file = safeName(String(args.filename || `${tag}_${kind}.json`))
-      await writeFile(join(dir, file), JSON.stringify(data, null, 2), 'utf8')
+      await writeInside(join(dir, file), dir, JSON.stringify(data, null, 2))
       const rows = Array.isArray(data) ? data.length : undefined
       const columns = Array.isArray(data)
         ? data[0] && typeof data[0] === 'object'

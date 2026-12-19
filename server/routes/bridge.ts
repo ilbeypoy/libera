@@ -89,14 +89,17 @@ bridge.post('/test-render', async (c) => {
 })
 
 // The learned per-host method table: which sites we've fetched and what worked
-// (plain vs render). Global learning — shows the whole table.
+// (plain vs render). Global learning across every user — so it is shown to, and changed by, whoever runs the
+// server only (to anyone else it would tell which sites the other people's agents read).
 bridge.get('/methods', async (c) => {
+  if (c.get('user')!.role !== 'admin') return c.json({ methods: [] })
   const methods = await listHostMethods()
   return c.json({ methods })
 })
 
 // Forget a host's learned method (it'll be re-probed plain-first next time).
 bridge.delete('/methods/:host', async (c) => {
+  if (c.get('user')!.role !== 'admin') return c.json({ error: 'Only whoever runs this server' }, 403)
   await forgetHostMethod(decodeURIComponent(c.req.param('host')))
   return c.json({ ok: true })
 })

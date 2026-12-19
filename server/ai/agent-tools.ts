@@ -3,7 +3,8 @@
  * conversation and its answer comes back), and reading a shared-memory topic in full when the
  * conversation turns to it.
  */
-import { chmod, copyFile, readdir, stat } from 'node:fs/promises'
+import { lstat, readdir } from 'node:fs/promises'
+import { copyInside, openInside } from '../lib/safe-fs'
 import { basename, join } from 'node:path'
 import { nanoid } from 'nanoid'
 import type { ChatMessage, ToolEvent } from '../../shared/types'
@@ -12,7 +13,7 @@ import { PALETTES } from '../../shared/agents'
 import { createAgent, getAgent, listAgents, patchAgent, setChatPlace, setUnread, wireChat } from '../lib/agents/db'
 import { contextOf } from '../lib/wake'
 import { personaOf } from '../lib/agents/persona'
-import { ensureWorkspace, outputsDir, resolveInWorkspace, uploadsDir } from '../lib/sandbox'
+import { ensureWorkspace, outputsDir, resolveInWorkspaceAt, uploadsDir } from '../lib/sandbox'
 import { publish as publishUserEvent } from '../lib/user-events'
 import type { LocalToolContext, LocalToolResult } from './tools'
 import { currentXaiRun } from './xai-auth'
@@ -247,20 +248,27 @@ export async function handOver(fromChat: string | undefined, toChat: string, pat
   if (!wanted.length) return []
   if (!fromChat) throw new Error('there is no sandbox in this conversation to take files from')
   if (wanted.length > MOST_FILES) throw new Error(`at most ${MOST_FILES} files go with one message — zip them into one archive first`)
-  const found: { host: string; name: string; size: number }[] = []
+  const found: { host: string; base: string; name: string; size: number }[] = []
   let total = 0
   for (const p of wanted) {
-    let host: string
+    let at: { abs: string; base: string }
     try {
-      host = resolveInWorkspace(fromChat, p)
+      at = resolveInWorkspaceAt(fromChat, p)
     } catch {
       throw new Error(`"${p}" is not a path in your sandbox`)
     }
-    const st = await stat(host).catch(() => null)
-    if (!st) throw new Error(`there is no file at "${p}" in your sandbox — write it first, then hand it over`)
-    if (st.isDirectory()) throw new Error(`"${p}" is a folder — zip it first (e.g. \`zip -r out.zip folder\`) and hand over the archive`)
-    total += st.size
-    found.push({ host, name: basename(host), size: st.size })
+    if ((await lstat(at.abs).catch(() => null))?.isDirectory())
+      throw new Error(`"${p}" is a folder — zip it first (e.g. \`zip -r out.zip folder\`) and hand over the archive`)
+    // Opened through lib/safe-fs: a link that leads out of the sandbox's folders is not handed over.
+    const fh = await openInside(at.abs, at.base).catch((e: Error) => {
+      if (/outside/.test(e.message)) throw new Error(`"${p}" ${e.message.replace(/^.*? leads/, 'leads')}`)
+      return null
+    })
+    if (!fh) throw new Error(`there is no file at "${p}" in your sandbox — write it first, then hand it over`)
+    const size = (await fh.stat()).size
+    await fh.close().catch(() => {})
+    total += size
+    found.push({ host: at.abs, base: at.base, name: basename(at.abs), size })
   }
   if (total > MOST_BYTES) throw new Error(`these files are ${sizeText(total)} together; at most ${sizeText(MOST_BYTES)} go with one message`)
   await ensureWorkspace(toChat)
@@ -271,8 +279,7 @@ export async function handOver(fromChat: string | undefined, toChat: string, pat
     let name = safeName(prefix + f.name)
     while (taken.has(name)) name = `_${name}`
     taken.add(name)
-    await copyFile(f.host, join(dir, name))
-    await chmod(join(dir, name), 0o644).catch(() => undefined)
+    await copyInside(f.host, f.base, join(dir, name), dir, 0o644)
     out.push({ name, path: `/mnt/user-data/uploads/${name}`, size: f.size })
   }
   return out
@@ -284,7 +291,7 @@ export async function handBack(fromChat: string, toChat: string, since: number, 
   const fresh: string[] = []
   for (const name of await readdir(dir).catch(() => [] as string[])) {
     if (name.startsWith('.') || name.startsWith('_run')) continue
-    const st = await stat(join(dir, name)).catch(() => null)
+    const st = await lstat(join(dir, name)).catch(() => null) // a link is not a file that was written
     if (st?.isFile() && st.mtimeMs >= since - 1000) fresh.push(`/mnt/user-data/outputs/${name}`)
   }
   if (!fresh.length) return []

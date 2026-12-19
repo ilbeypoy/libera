@@ -28,6 +28,9 @@ brokerage account, it does — ask a lawyer who is licensed where you live.
 - **Websites and your AI account have rules of their own.** What the browser extension reads, it reads as
   you, from your own browser and your own address; what agents work on is sent to your AI provider. Their
   terms apply to you, and a site or a provider can block or close your account.
+- **It may have security holes, and securing it is your job.** It has not been audited. Test it in a closed,
+  isolated environment first and make your own changes where you need more protection; the authors accept
+  no responsibility for its security.
 - **A reminder can fail.** A routine, an alarm, a watcher or a message can be late, or never come. Do not
   make it the only thing that reminds you of something that matters.
 - **You** are responsible for obeying your country's law, your broker's agreement, the terms of every
@@ -349,7 +352,30 @@ messaging service or to any other service, and may not remove it from the server
 Whoever runs an installation for other people is responsible for their personal data under the law that
 applies (section 6).
 
-## 11. No warranty
+## 11. Security
+
+**Libera has not been audited for security, and it may have vulnerabilities — known or unknown — in its own
+code, in the code it depends on, and in the way an installation is set up.** It holds connections that can
+place real trades, keys to paid services, and your conversations and files.
+
+- **Test it first in a closed, isolated environment** — a machine and a network of your own, with paper or
+  empty accounts — before you connect a real brokerage account or real keys.
+- **Securing an installation is entirely the responsibility of whoever runs it**: the machine and its
+  operating system, the network and the firewall, TLS, the database and its backups, the Docker host the
+  code sandbox runs on, the browser the extension is installed in, every key and password, and who has
+  access to any of them. If your setting needs more protection than the software gives, **you must add it
+  yourself** — by your own review and your own changes to the code — or not use it.
+- Do not expose an installation to the public internet unless you have secured it for that. Keep it up to
+  date, and watch your broker's own application for orders you did not place.
+- A vulnerability you find should be reported privately, as `SECURITY.md` describes, not in public.
+
+**The authors give no assurance that the software is secure. They accept no responsibility for any breach,
+intrusion or unauthorised access, any order placed or changed without your consent, any loss, corruption or
+disclosure of data or keys, or any other harm that follows from a vulnerability or from how an installation
+is set up or run; and they are under no obligation to fix a vulnerability, to tell anyone about it, or to
+provide any security update.** Sections 12 and 13 apply to all of it in full.
+
+## 12. No warranty
 
 THE SOFTWARE AND EVERYTHING IT PRODUCES ARE PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY
 KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
@@ -358,7 +384,7 @@ ERRORS, THAT IT WILL RUN WITHOUT INTERRUPTION, THAT ANY ORDER WILL BE PLACED, FI
 AS INTENDED, OR THAT ANY INFORMATION IT SHOWS IS CORRECT, COMPLETE OR CURRENT. YOU ARE SOLELY RESPONSIBLE
 FOR DETERMINING WHETHER IT IS APPROPRIATE TO USE THE SOFTWARE, AND YOU ASSUME ALL RISKS OF DOING SO.
 
-## 12. No liability
+## 13. No liability
 
 TO THE FULLEST EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT AND UNDER NO LEGAL THEORY — CONTRACT, TORT
 (INCLUDING NEGLIGENCE) OR OTHERWISE — SHALL THE AUTHORS, THE COPYRIGHT HOLDERS OR THE CONTRIBUTORS BE
@@ -382,7 +408,7 @@ a liability that cannot be limited by law.
 The licence under which the software is distributed (see `LICENSE`) contains its own disclaimer of
 warranty and limitation of liability. This page adds to it and takes nothing away from it.
 
-## 13. Your law, your taxes, your eligibility
+## 14. Your law, your taxes, your eligibility
 
 You are responsible for complying with all laws and regulations that apply to you, with your tax and
 reporting obligations, and with the terms of service of your broker and of every service you connect.
@@ -394,7 +420,7 @@ reporting obligations, and with the terms of service of your broker and of every
 - The authors make no statement that the software, or any use of it, is lawful or appropriate in any
   particular country.
 
-## 14. Country notes
+## 15. Country notes
 
 **United States.** The authors are not registered as an investment adviser, a broker-dealer, a commodity
 trading advisor or in any other capacity with the SEC, FINRA, the CFTC, the NFA or any state. The software
@@ -406,7 +432,7 @@ research or a financial promotion.
 
 A note in Turkish follows at the end of this page.
 
-## 15. Changes
+## 16. Changes
 
 This page can change with the software. The version that ships with the copy you run is the one that
 applies to it. The terms shown inside the application (when an account is created, when someone is invited
@@ -436,6 +462,14 @@ Tarayıcı eklentisiyle okunan internet siteleri ve bağlanan yapay zekâ hesab�
 tabidir; bu koşullara uymak ve yapay zekâ sağlayıcısına gönderilen veriler kullanıcının sorumluluğundadır.
 Başkaları için bir kurulum işleten kişi, kişisel verilerin korunmasına ilişkin mevzuat da dahil olmak üzere
 o kurulumdan doğan tüm yükümlülüklerden kendisi sorumludur.
+
+Yazılım güvenlik açısından denetlenmemiştir ve bilinen ya da bilinmeyen güvenlik açıkları içerebilir. Gerçek
+bir aracı kurum hesabı veya gerçek anahtarlar bağlanmadan önce kapalı ve güvenli bir ortamda test edilmeli;
+daha fazla koruma gerekiyorsa kullanıcı kendi incelemesini ve kendi geliştirmelerini yapmalıdır. Bir kurulumun
+güvenliği tamamen onu işletenin sorumluluğundadır. Yazarlar yazılımın güvenli olduğuna dair hiçbir güvence
+vermez; bir güvenlik açığından ya da kurulumun nasıl yapıldığından doğan izinsiz erişim, izinsiz emir, veri
+veya anahtar kaybı ya da ifşası dahil hiçbir zarardan sorumlu değildir ve bir açığı kapatma yükümlülüğü
+yoktur.
 
 ## Sources
 

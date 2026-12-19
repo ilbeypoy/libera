@@ -210,6 +210,12 @@ async function runWake(req: WakeRequest): Promise<WakeResult> {
 
   // 2. The chat.
   let chat = req.chatId ? await db.getChat(req.chatId) : null
+  // The AI is woken only in a chat of the user it runs for (whatever stored the chat id — a task, a watcher, a
+  // worker — a chat of someone else is treated as gone: never read, never written).
+  if (chat && (await db.getChatUserId(chat.id)) !== req.userId) {
+    console.warn(`[wake] ${req.source} ${req.sourceId}: chat ${chat.id} is not user ${req.userId}'s — skipped`)
+    chat = null
+  }
   if (req.chatId && !chat) {
     const text = 'Skipped — its chat was deleted'
     await db.addWake({ user_id: req.userId, source: req.source, source_id: req.sourceId, chat_id: null, title: req.title, status: 'skipped', detail: text, day, finished: true })

@@ -18,6 +18,19 @@ import type { IncomingMessage } from 'node:http'
 import { nanoid } from 'nanoid'
 import { getSessionUser, resolveBridgeToken } from '../db'
 import { guardFetchUrl } from './url-guard'
+import { APP_URL } from './notify'
+
+/** The socket was opened by a page of this site (or by no page at all — a program's own connection). */
+function sameSite(req: IncomingMessage): boolean {
+  const origin = req.headers.origin
+  if (!origin || origin === 'null') return !origin
+  try {
+    const host = new URL(origin).host
+    return host === req.headers.host || host === new URL(APP_URL).host || /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
+  } catch {
+    return false
+  }
+}
 
 interface PendingJob {
   resolve: (r: DelegatedFetch) => void
@@ -137,7 +150,9 @@ export function attachBrowserBridge(server: import('node:http').Server): void {
         userId = dev.userId
         deviceId = dev.id
         label = dev.label
-      } else {
+      } else if (sameSite(req)) {
+        // A site session (not a paired device) is taken only from a page of this very site: another page that
+        // could use the cookie must not register itself as the user's browser and answer their agents' reads.
         const user = await getSessionUser(token)
         if (user) {
           userId = user.id

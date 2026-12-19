@@ -9,9 +9,9 @@ const EODHD_API_KEY = str('EODHD_API_KEY')
 
 export const env = {
   PORT: Number(process.env.PORT ?? 8787),
-  // Bind address. Default all-interfaces for local dev; set 127.0.0.1 behind a tunnel/proxy
-  // so the app is NOT directly reachable on the host's public IP.
-  HOST: str('HOST', '0.0.0.0'),
+  // Bind address. Default: this machine only (a reverse proxy in front reaches it; nothing else does). Set
+  // 0.0.0.0 only if the app must be reached from other machines directly — e.g. inside a container.
+  HOST: str('HOST', '127.0.0.1'),
   NODE_ENV: str('NODE_ENV', 'development'),
   DB_PATH: str('DB_PATH', 'data/libera.db'),
   // PostgreSQL connection (the app's primary store). Override per-environment.
@@ -50,8 +50,8 @@ export const env = {
   // capped at SANDBOX_TIMEOUT_MAX_MS.
   SANDBOX_TIMEOUT_MS: Number(str('SANDBOX_TIMEOUT_MS', '240000')),
   SANDBOX_TIMEOUT_MAX_MS: Number(str('SANDBOX_TIMEOUT_MAX_MS', '600000')),
-  // Per-chat workspace disk cap (the tmpfs-free writable mount is size-limited).
-  SANDBOX_DISK: str('SANDBOX_DISK', '256m'),
+  // How much one run may add to a conversation's folders (and the largest file it may write) — lib/sandbox.ts.
+  SANDBOX_DISK: str('SANDBOX_DISK', '4g'),
   // Network: 'egress' (default — an internal docker net whose ONLY route out is the
   // fail-closed allowlist proxy below; raw connections have no route at all) or
   // 'none' (strongest: code can't reach anything). Egress is what lets the model

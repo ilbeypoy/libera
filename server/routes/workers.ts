@@ -9,7 +9,7 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { workers } from '../lib/workers/engine'
 import { groups } from '../lib/workers/groups'
-import { getWorkerGroupRow, getWorkerRow } from '../db'
+import { getChatUserId, getWorkerGroupRow, getWorkerRow } from '../db'
 import { excursion, journal, whatIf } from '../lib/workers/journal-service'
 
 export const workersRoute = new Hono()
@@ -32,10 +32,21 @@ workersRoute.put('/limits', async (c) => {
   }
 })
 
+/**
+ * The chat a worker reports to and wakes the AI in — only one of the caller's own. (A worker's callbacks run
+ * the AI in that chat: someone else's chat id here would let one user read and write another's conversation.)
+ */
+async function ownChatId(userId: string, chatId: unknown): Promise<string | null | false> {
+  if (typeof chatId !== 'string' || !chatId) return null
+  return (await getChatUserId(chatId)) === userId ? chatId : false
+}
+
 /** Compile a spec into a draft + its system-computed approval card. Places nothing. */
 workersRoute.post('/draft', async (c) => {
   const b = await body(c)
-  const r = await workers.draft(uid(c), b.spec, { chatId: typeof b.chatId === 'string' ? b.chatId : null })
+  const chatId = await ownChatId(uid(c), b.chatId)
+  if (chatId === false) return c.json({ errors: ['chat not found'] }, 404)
+  const r = await workers.draft(uid(c), b.spec, { chatId })
   return r.ok ? c.json(r.worker) : c.json({ errors: r.errors }, 400)
 })
 
@@ -127,7 +138,9 @@ workersRoute.post('/:id/reject', async (c) =>
 /** A change to a running worker (the panel's quick edit): the new spec becomes a change card to approve. */
 workersRoute.post('/:id/revise', async (c) => {
   const b = await body(c)
-  const r = await workers.draft(uid(c), b.spec, { revises: c.req.param('id'), chatId: typeof b.chatId === 'string' ? b.chatId : null })
+  const chatId = await ownChatId(uid(c), b.chatId)
+  if (chatId === false) return c.json({ errors: ['chat not found'] }, 404)
+  const r = await workers.draft(uid(c), b.spec, { revises: c.req.param('id'), chatId })
   return r.ok ? c.json(r.worker) : c.json({ errors: r.errors }, 400)
 })
 

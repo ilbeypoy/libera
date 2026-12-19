@@ -4,7 +4,8 @@
  *
  *   pnpm exec tsx scripts/test-web-fetch.ts
  */
-import { guardFetchUrl } from '../server/lib/url-guard'
+import { guardFetchUrl, guardedLookup } from '../server/lib/url-guard'
+import { gotScraping } from 'got-scraping'
 import { executeWebTool } from '../server/ai/web-tools'
 
 let pass = 0
@@ -26,6 +27,21 @@ async function main() {
   ok('127.0.0.1', await refused('http://127.0.0.1:3000/'))
   ok('0.0.0.0', await refused('http://0.0.0.0/'))
   ok('192.168.x LAN', await refused('http://192.168.1.1/admin'))
+  // The connection itself: a name that looked public to the guard and answers a private address when the client
+  // connects (DNS rebinding) is refused at that moment — here, names that are private outright.
+  for (const url of ['http://localhost:8787/api/health', 'http://localhost:9/']) {
+    const r = await gotScraping({ url, dnsLookup: guardedLookup, throwHttpErrors: false, retry: { limit: 0 }, timeout: { request: 8000 } }).then(
+      (x) => `fetched ${x.statusCode}`,
+      (e: Error) => e.message,
+    )
+    ok(`the connection lookup refuses ${new URL(url).host}`, /private\/reserved/.test(r), r.slice(0, 120))
+  }
+  {
+    // got-scraping leaves certificates unchecked unless told: web_fetch tells it.
+    const { fetchRaw } = await import('../server/lib/web-fetch')
+    const r = await fetchRaw('https://self-signed.badssl.com/')
+    ok('a page whose certificate does not hold is not read', r.ok === false, JSON.stringify({ ok: r.ok, status: r.status, error: r.error }).slice(0, 160))
+  }
   ok('10.x private', await refused('http://10.0.0.5/'))
   ok('172.16 private', await refused('http://172.16.0.1/'))
   ok('169.254 metadata', await refused('http://169.254.169.254/latest/meta-data/'))

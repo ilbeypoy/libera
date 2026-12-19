@@ -28,9 +28,10 @@ import { normalizeSymbol } from '../lib/eodhd'
 import { effectivePositions, portfolioLive } from '../lib/portfolio-live'
 import { heldIn, noteSymbol } from '../lib/notes'
 import { tgSend, tgSendDocument } from '../lib/telegram'
-import { resolveInWorkspace, outputsDir, ensureWorkspace, workingDir } from '../lib/sandbox'
+import { resolveInWorkspaceAt, outputsDir, ensureWorkspace, workingDir } from '../lib/sandbox'
+import { copyInside, readInside, writeInside } from '../lib/safe-fs'
 import { verifyReportDeliverable } from '../lib/report-verify'
-import { stat as fsStat, readFile as fsReadFile, writeFile as fsWriteFile, copyFile as fsCopyFile } from 'node:fs/promises'
+import { lstat as fsLstat } from 'node:fs/promises'
 import { SCHEDULE_TOOL_NAMES, runScheduleTool, scheduleToolSchemas, wakeTelegram } from './schedule-tools'
 import { WATCH_TOOL_NAMES, executeWatchTool, watchToolSchemas } from './watch-tools'
 import type { WakeGate } from '../lib/wake'
@@ -697,7 +698,7 @@ async function guardOutput(output: unknown, name: string, ctx: LocalToolContext)
     await ensureWorkspace(ctx.chatId)
     const ext = typeof output === 'string' ? 'txt' : 'json'
     const file = `_spill_${name}_${nanoid(6)}.${ext}`
-    await fsWriteFile(pathJoin(workingDir(ctx.chatId), file), fileContent, 'utf8')
+    await writeInside(pathJoin(workingDir(ctx.chatId), file), workingDir(ctx.chatId), fileContent)
     // Structural hint so the model can write correct processing code WITHOUT reading
     // the file first: top-level keys for an object, element keys + length for an array.
     let shape: Record<string, unknown> = {}
@@ -1034,23 +1035,25 @@ async function executeLocalToolInner(
       const base = (p.split('/').pop() || '').trim()
       if (!base) { files.push({ name: p, error: 'empty path' }); continue }
       try {
-        let abs = resolveInWorkspace(chatId, p.includes('/') ? p : `/mnt/user-data/outputs/${base}`, ctx.agent?.id)
+        const at = resolveInWorkspaceAt(chatId, p.includes('/') ? p : `/mnt/user-data/outputs/${base}`, ctx.agent?.id)
+        let abs = at.abs
         if (abs !== outRoot && !abs.startsWith(outRoot + '/')) {
           // Auto-stage: the model often builds the file in /home/libera and forgets to copy it to
           // outputs (the #1 reason a finished PDF was never delivered). If it really exists in the
           // workspace, copy it into outputs and deliver — instead of a dead-end "wrong dir" error.
+          // (copied through lib/safe-fs: a link that leads out of the sandbox's folders is refused)
           try {
-            const src = await fsStat(abs)
-            if (!src.isFile()) { files.push({ name: base, title, error: 'not a file' }); continue }
             await ensureWorkspace(chatId)
-            const dest = resolveInWorkspace(chatId, `/mnt/user-data/outputs/${base}`)
-            await fsCopyFile(abs, dest)
-            abs = dest
-          } catch {
-            files.push({ name: base, title, error: 'file not found in the workspace — build it first, then present it' }); continue
+            const dest = resolveInWorkspaceAt(chatId, `/mnt/user-data/outputs/${base}`)
+            await copyInside(abs, at.base, dest.abs, dest.base)
+            abs = dest.abs
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : ''
+            files.push({ name: base, title, error: /not a file|outside/.test(msg) ? msg : 'file not found in the workspace — build it first, then present it' }); continue
           }
         }
-        const st = await fsStat(abs)
+        // A link is not delivered: only a regular file that is really there (lstat does not follow).
+        const st = await fsLstat(abs)
         if (!st.isFile()) { files.push({ name: base, title, error: 'not a file' }); continue }
         // Structural gate: a PDF report is only DELIVERED if it passes verification (house theme,
         // no stub/placeholder text, all charts present, clean pdflatex log). A hollow report is
@@ -1079,7 +1082,8 @@ async function executeLocalToolInner(
         if (!token || !tgChat) telegram = 'Telegram not connected'
         else {
           for (const f of ready) {
-            const bytes = await fsReadFile(resolveInWorkspace(chatId, `/mnt/user-data/outputs/${f.name}`))
+            const out = resolveInWorkspaceAt(chatId, `/mnt/user-data/outputs/${f.name}`)
+            const bytes = await readInside(out.abs, out.base)
             await tgSendDocument(token, tgChat, f.name, bytes, f.title)
           }
           telegram = `sent ${ready.length} file(s) to Telegram`

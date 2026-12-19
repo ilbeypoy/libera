@@ -14,6 +14,9 @@ import {
 import { hashPassword } from '../auth'
 import { getXaiBalance } from '../ai/billing'
 import { refreshBrokerUsers } from '../lib/broker'
+import { workers } from '../lib/workers/engine'
+import { copy } from '../lib/copy/engine'
+import { robinhoodOf } from '../lib/robinhood/broker'
 
 const MIN_PW = 8
 const MAX_PW = 256
@@ -88,6 +91,17 @@ admin.delete('/users/:id', async (c) => {
   const target = await getUserById(id)
   if (target?.role === 'admin' && await countAdmins() <= 1) {
     return c.json({ error: 'Cannot delete the last admin' }, 400)
+  }
+  // What acts for them stops first — without trading: their workers are let go (nothing cancelled or sold; what
+  // rests at the broker stays in their own account), their copies and the copies of them stop keeping the
+  // shares, their broker connection is shut. Then they and every key and connection of theirs are deleted.
+  const why = 'the account was deleted by whoever runs this server'
+  await workers.detachUser(id, why).catch((e) => console.error('[admin] detaching workers:', e))
+  await copy.endFor(id, why).catch((e) => console.error('[admin] ending copies:', e))
+  try {
+    robinhoodOf(id).stop()
+  } catch {
+    /* no Robinhood here */
   }
   await deleteUser(id)
   await refreshBrokerUsers()

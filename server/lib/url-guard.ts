@@ -11,6 +11,7 @@
  * (defeating DNS-rebinding) and must re-run on every redirect hop.
  */
 import { lookup } from 'node:dns/promises'
+import { lookup as lookupCb, type LookupAddress, type LookupOptions } from 'node:dns'
 import net from 'node:net'
 
 export interface GuardResult {
@@ -107,4 +108,28 @@ export async function guardFetchUrl(raw: string): Promise<GuardResult> {
   }
   const pick = addrs.find((a) => a.family === 4) ?? addrs[0]
   return { url: u.toString(), host, ip: pick.address, family: pick.family as 4 | 6 }
+}
+
+/**
+ * The DNS lookup for the connection itself (got's `dnsLookup`). guardFetchUrl checks the name once; the HTTP
+ * client then looks it up again to connect — and a name with no cache life can answer a public address the
+ * first time and 169.254.169.254, the Docker host or the LAN the second (DNS rebinding). With this lookup the
+ * address actually connected to must be public too, on the first request, every retry and every redirect.
+ */
+export function guardedLookup(
+  hostname: string,
+  options: LookupOptions | number | ((err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void),
+  callback?: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void,
+): void {
+  const cb = (typeof options === 'function' ? options : callback)!
+  const opts: LookupOptions = typeof options === 'object' && options ? options : typeof options === 'number' ? { family: options } : {}
+  lookupCb(hostname, { ...opts, all: true }, (err, addrs) => {
+    if (err) return cb(err, [])
+    const list = addrs as LookupAddress[]
+    if (!list.length) return cb(Object.assign(new Error(`no addresses for ${hostname}`), { code: 'ENOTFOUND' }), [])
+    if (list.some((a) => isPrivateIp(a.address)))
+      return cb(Object.assign(new Error(`refused: ${hostname} resolves to a private/reserved address`), { code: 'EPRIVATE' }), [])
+    if (opts.all) return cb(null, list)
+    cb(null, list[0].address, list[0].family)
+  })
 }

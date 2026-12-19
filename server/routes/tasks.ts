@@ -145,6 +145,6 @@ tasks.post('/:id/run', async (c) => {
 })
 
 tasks.post('/runs/:id/read', async (c) => {
-  await db.markRunRead(c.req.param('id'))
+  await db.markRunRead(c.req.param('id'), c.get('user')!.id)
   return c.json({ ok: true })
 })

@@ -30,6 +30,9 @@ import { COPY_LEADER_TERMS_VERSION } from './consent'
 import { copy, setPeerPort, type CopySignal } from './engine'
 import type { CopyRemoteState } from '../../../shared/copy'
 
+/** The most of one unfinished event the copying side keeps while it waits for the rest. */
+const FEED_MAX_PENDING = 256 * 1024
+
 const b64 = (b: Buffer | Uint8Array) => Buffer.from(b).toString('base64url')
 const unb64 = (s: string) => Buffer.from(s, 'base64url')
 const q = async <T,>(sql: string, params: unknown[] = []): Promise<T[]> => (await pool.query(sql, params)).rows as T[]
@@ -490,7 +493,7 @@ export async function linkWith(userId: string, code: string): Promise<Res<{ lead
   const id = await identity()
   let res: Response
   try {
-    res = await fetch(`${o.u}/api/fed/accept`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: o.t, name: user?.name?.trim() || user?.username || 'Someone', signPub: id.signPub, boxPub: id.boxPub, host: reachable() ? hostOf(myUrl()) : null }), signal: AbortSignal.timeout(15_000) })
+    res = await fetch(`${o.u}/api/fed/accept`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: o.t, name: user?.name?.trim() || user?.username || 'Someone', signPub: id.signPub, boxPub: id.boxPub, host: reachable() ? hostOf(myUrl()) : null }), redirect: 'error', signal: AbortSignal.timeout(15_000) })
   } catch {
     return fail(502, `The other server (${hostOf(o.u)}) could not be reached`)
   }
@@ -506,7 +509,7 @@ export async function linkWith(userId: string, code: string): Promise<Res<{ lead
   if (!good) {
     // (what the other side wrote down for this attempt is taken back, as far as it will listen)
     const path = '/api/fed/leave'
-    await fetch(`${o.u}${path}`, { method: 'POST', headers: { authorization: await signedHeader('POST', path, body.peer) }, signal: AbortSignal.timeout(8_000) }).catch(() => undefined)
+    await fetch(`${o.u}${path}`, { method: 'POST', headers: { authorization: await signedHeader('POST', path, body.peer) }, redirect: 'error', signal: AbortSignal.timeout(8_000) }).catch(() => undefined)
     return fail(502, 'The other server could not prove it is the one this code was made on. Nothing was linked.')
   }
   const row = { id: `pl_${nanoid(12)}`, name: String(body.name ?? 'Someone').slice(0, 60) }
@@ -526,7 +529,7 @@ export async function unlink(userId: string, leaderId: string): Promise<Res<{}>>
   clients.delete(row.id)
   if (row.status !== 'gone') {
     const path = '/api/fed/leave'
-    await fetch(`${row.url}${path}`, { method: 'POST', headers: { authorization: await signedHeader('POST', path, row.peer_id) }, signal: AbortSignal.timeout(8_000) }).catch(() => undefined)
+    await fetch(`${row.url}${path}`, { method: 'POST', headers: { authorization: await signedHeader('POST', path, row.peer_id) }, redirect: 'error', signal: AbortSignal.timeout(8_000) }).catch(() => undefined)
   }
   await pool.query('DELETE FROM fed_leaders WHERE id = $1', [row.id])
   publishUserEvent(userId, { type: 'copy', copyId: '' })
@@ -562,7 +565,7 @@ async function follow(id: string): Promise<void> {
     try {
       await measure(row)
       const path = '/api/fed/feed'
-      const res = await fetch(`${row.url}${path}?since=${Number(row.last_seq)}`, { headers: { authorization: await signedHeader('GET', path, row.peer_id), accept: 'text/event-stream' }, signal: ctl.signal })
+      const res = await fetch(`${row.url}${path}?since=${Number(row.last_seq)}`, { headers: { authorization: await signedHeader('GET', path, row.peer_id), accept: 'text/event-stream' }, redirect: 'error', signal: ctl.signal })
       if (res.status === 401 || res.status === 404) {
         // (the other side removed the link: what runs on it hears nothing any more)
         await gone(row)
@@ -610,7 +613,7 @@ async function gone(row: LeaderRow): Promise<void> {
 async function measure(row: LeaderRow): Promise<void> {
   const path = '/api/fed/ping'
   const t0 = Date.now()
-  const res = await fetch(`${row.url}${path}`, { headers: { authorization: await signedHeader('GET', path, row.peer_id) }, signal: AbortSignal.timeout(10_000) })
+  const res = await fetch(`${row.url}${path}`, { headers: { authorization: await signedHeader('GET', path, row.peer_id) }, redirect: 'error', signal: AbortSignal.timeout(10_000) })
   const t1 = Date.now()
   if (res.status === 401 || res.status === 404) return
   const b = (await res.json().catch(() => null)) as { t?: number; status?: string } | null
@@ -641,6 +644,8 @@ async function read(body: ReadableStream<Uint8Array>, row: LeaderRow, signal: Ab
       if (done) break
       last = Date.now()
       buf += dec.decode(value, { stream: true })
+      // A signal is a few hundred bytes: a server that sends on and on without ending an event is cut off.
+      if (buf.length > FEED_MAX_PENDING) throw new Error('the other server sent an event that never ended')
       let i: number
       while ((i = buf.indexOf('\n\n')) >= 0) {
         const block = buf.slice(0, i)

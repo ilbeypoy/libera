@@ -9,7 +9,8 @@ import { groups } from './lib/workers/groups'
 import { isCommissionPlan } from '../shared/fees'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { logger } from 'hono/logger'
 import { streamSSE } from 'hono/streaming'
 import { onUserEvent } from './lib/user-events'
@@ -72,9 +73,25 @@ function publicSettings(s: AppSettings): AppSettings {
 }
 
 const app = new Hono()
-app.use('*', logger())
+// The request log: one-time secrets in an address (an invitation link, a sign-in's code and state, a token in
+// the query) are cut out before a line is written — logs are kept, copied and read by more than the user.
+const redactLine = (s: string) =>
+  s.replace(/(\/(?:invite|join)\/)[^\s/?]+/g, '$1…').replace(/([?&](?:code|state|token|access_token|id_token)=)[^&\s]+/gi, '$1…')
+app.use('*', logger((line, ...rest) => console.log(redactLine(line), ...rest)))
 
 const api = new Hono()
+// How big a request may be. Every route is small but two: a chat message carries its attachments (up to the
+// composer's 10 × 50 MB, base64), speech to text a recording. Without a limit, one request — even to a route
+// that needs no sign-in — could fill the memory of the process that also runs the brokers and the workers.
+const MB = 1024 * 1024
+const tooBig = (c: Context) => c.json({ error: 'That request is too large.' }, 413)
+const limitChat = bodyLimit({ maxSize: 1024 * MB, onError: tooBig })
+const limitStt = bodyLimit({ maxSize: 26 * MB, onError: tooBig })
+const limitRest = bodyLimit({ maxSize: 4 * MB, onError: tooBig })
+api.use('*', (c, next) => {
+  const p = c.req.path
+  return (p === '/api/chat' || p.startsWith('/api/chat/') ? limitChat : p === '/api/stt' || p.startsWith('/api/stt/') ? limitStt : limitRest)(c, next)
+})
 api.use('*', authMiddleware)
 api.use('*', csrfGuard)
 

@@ -1436,6 +1436,19 @@ class CopyEngine extends EventEmitter {
     })
   }
 
+  /**
+   * The user was deleted by whoever runs the server: every copy they follow, and every copy of them, stops the
+   * way that sells nothing ("keep": the shares stay in the follower's account as their own), and their
+   * invitations go. Returns how many copies were stopped.
+   */
+  async endFor(userId: string, reason: string): Promise<number> {
+    await this.load()
+    const theirs = [...this.live.values()].filter((l) => l.link.follower_id === userId || l.link.leader_id === userId)
+    for (const l of theirs) await this.enqueue(l.link.id, () => this.stopNow(l.link.id, 'keep', reason)).catch(() => {})
+    for (const k of [...this.allows.keys()]) if (k.startsWith(`${userId}>`) || k.endsWith(`>${userId}`)) this.allows.delete(k)
+    return theirs.length
+  }
+
   async updateSettings(userId: string, id: string, patch: unknown): Promise<CopyResult<{ copy: CopyView }>> {
     await this.load()
     if (!this.mine(userId, id)) return fail(404, 'Copy not found')

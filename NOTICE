@@ -24,6 +24,11 @@ reaches a brokerage account, for every automation they switch on, and for every
 gain or loss that follows. The authors are not responsible for any profit made
 or any loss suffered.
 
+NOT AUDITED FOR SECURITY. The software may have vulnerabilities. Test it first in
+a closed, isolated environment and add your own protection where you need it;
+securing an installation is entirely the job of whoever runs it, and the authors
+accept no responsibility for its security (DISCLAIMER.md, section 11).
+
 NOT A FINANCIAL SERVICE. Libera is not a bank, a broker, a dealer, an investment
 adviser, a portfolio manager, a fund or a signal service, and it is not
 registered with, licensed by or supervised by any financial regulator. Nothing

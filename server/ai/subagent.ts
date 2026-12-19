@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid'
-import { writeFile } from 'node:fs/promises'
+import { writeInside } from '../lib/safe-fs'
 import { join } from 'node:path'
 import { MARKET_TOOL_NAMES } from './market-tools'
 import { getEodhdFunctionTools, webSearchTool, xSearchTool } from './eodhd-tools'
@@ -296,7 +296,7 @@ async function runOneAgent(
         try {
           await ensureWorkspace(ctx.chatId)
           const fname = `_agent_${role}_${seq}_${nanoid(4)}.md`
-          await writeFile(join(workingDir(ctx.chatId), fname), fullBrief, 'utf8')
+          await writeInside(join(workingDir(ctx.chatId), fname), workingDir(ctx.chatId), fullBrief)
           briefFile = `/home/libera/${fname}`
           summary = `${fullBrief.slice(0, INLINE_BRIEF)}\n\n…[brief truncated here; the FULL version is in ${briefFile} — read it with read_file (offset/limit) if you need the rest]`
           filed = true

@@ -4,7 +4,7 @@
  * /callback), choose which tools agents may use.
  */
 import { Hono } from 'hono'
-import { createConnector, finishSignIn, getConnector, listConnectors, patchConnector, probe, refreshTools, removeConnector, startSignIn } from '../lib/mcp-connect'
+import { connectorRefusal, createConnector, finishSignIn, getConnector, listConnectors, patchConnector, probe, refreshTools, removeConnector, startSignIn } from '../lib/mcp-connect'
 
 export const connectors = new Hono()
 
@@ -17,12 +17,16 @@ connectors.get('/', async (c) => c.json(await listConnectors(uid(c))))
 connectors.post('/probe', async (c) => {
   const b = (await c.req.json().catch(() => ({}))) as { url?: string; token?: string }
   if (!/^https:\/\//i.test(String(b.url ?? '').trim())) return c.json({ kind: 'error', message: 'Use an https address.' })
+  const refused = connectorRefusal(String(b.url))
+  if (refused) return c.json({ kind: 'error', message: refused })
   return c.json(await probe(String(b.url).trim(), typeof b.token === 'string' && b.token.trim() ? b.token.trim() : null))
 })
 
 connectors.post('/', async (c) => {
   const b = (await c.req.json().catch(() => ({}))) as { label?: string; url?: string; description?: string; token?: string; allowedTools?: unknown }
   if (!b.label?.trim() || !b.url?.trim()) return c.json({ error: 'a connector needs a name and an address' }, 400)
+  const refused = connectorRefusal(b.url)
+  if (refused) return c.json({ error: refused }, 400)
   if ((await listConnectors(uid(c))).length >= 30) return c.json({ error: 'thirty connectors is the limit' }, 409)
   try {
     return c.json(await createConnector(uid(c), { label: b.label, url: b.url, description: b.description, token: b.token, allowedTools: names(b.allowedTools) }))
@@ -34,6 +38,8 @@ connectors.post('/', async (c) => {
 connectors.post('/signin', async (c) => {
   const b = (await c.req.json().catch(() => ({}))) as { label?: string; url?: string; description?: string }
   if (!b.label?.trim() || !b.url?.trim()) return c.json({ error: 'a connector needs a name and an address' }, 400)
+  const refused = connectorRefusal(b.url)
+  if (refused) return c.json({ error: refused }, 400)
   try {
     const r = await startSignIn(uid(c), { label: b.label, url: b.url, description: b.description })
     return c.json({ url: r.url })

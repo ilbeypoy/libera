@@ -1,5 +1,7 @@
 import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { Context, Next } from 'hono'
+import { getConnInfo } from '@hono/node-server/conninfo'
+import { isIP } from 'node:net'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { isProd } from './env'
 import { getSessionUser } from './db'
@@ -64,9 +66,36 @@ const RL_WINDOW_MS = 15 * 60 * 1000
 const RL_MAX = 8
 const rlMap = new Map<string, { count: number; first: number }>()
 
+/** A loopback or private address: a reverse proxy on this machine (or in a container next to it). */
+function localAddress(ip: string): boolean {
+  const v4 = ip.replace(/^::ffff:/i, '')
+  if (isIP(v4) === 4) {
+    const [a, b] = v4.split('.').map(Number)
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+  }
+  const v6 = ip.toLowerCase()
+  return v6 === '::1' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80:')
+}
+
+/**
+ * Who is asking, for the login limit. It is the address the connection really comes from — unless that is a
+ * proxy of this server's own (loopback or a private network), and then it is the address that proxy put LAST
+ * in X-Forwarded-For (else X-Real-IP). Whatever a client writes into X-Forwarded-For itself stands in front of
+ * that and is never believed: a made-up address per guess must not buy a fresh allowance of guesses.
+ */
 export function clientKey(c: Context): string {
-  const fwd = c.req.header('x-forwarded-for')
-  return (fwd ? fwd.split(',')[0].trim() : '') || c.req.header('x-real-ip') || 'local'
+  let peer = ''
+  try {
+    peer = getConnInfo(c).remote.address ?? ''
+  } catch {
+    /* not served by the Node server (tests) */
+  }
+  if (peer && !localAddress(peer)) return peer.replace(/^::ffff:/i, '')
+  const fwd = (c.req.header('x-forwarded-for') ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+  return fwd.at(-1) || c.req.header('x-real-ip')?.trim() || peer || 'local'
 }
 export function loginAllowed(key: string): boolean {
   const e = rlMap.get(key)
@@ -79,6 +108,8 @@ export function loginAllowed(key: string): boolean {
 }
 export function recordLoginFailure(key: string): void {
   const now = Date.now()
+  // Old entries go once the table is large (it must not grow without end).
+  if (rlMap.size > 10_000) for (const [k, v] of rlMap) if (now - v.first > RL_WINDOW_MS || rlMap.size > 10_000) rlMap.delete(k)
   const e = rlMap.get(key)
   if (!e || now - e.first > RL_WINDOW_MS) rlMap.set(key, { count: 1, first: now })
   else e.count++

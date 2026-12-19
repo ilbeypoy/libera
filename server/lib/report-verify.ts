@@ -12,8 +12,9 @@
  * its own stub. Checks are high-precision (they should never flag a genuinely-complete report);
  * on any unexpected verifier error the caller fails OPEN (a verifier bug must not block a real file).
  */
-import { readFile, stat, readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { stat, readdir } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { readInside } from './safe-fs'
 import { workingDir, outputsDir } from './sandbox'
 
 export interface ReportVerdict {
@@ -55,7 +56,7 @@ async function exists(p: string): Promise<boolean> {
 }
 async function readIf(p: string): Promise<string | null> {
   try {
-    return await readFile(p, 'utf8')
+    return await readInside(p, dirname(p), 'utf8') // the sandbox's folder: a link out of it is not read
   } catch {
     return null
   }

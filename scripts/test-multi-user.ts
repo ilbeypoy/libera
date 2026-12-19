@@ -373,6 +373,64 @@ await test('a link removed stops only that user’s book; their stop-everything 
   await until('alice flat', () => fx[A].shares === 0)
 })
 
+await test('a worker reports into, and wakes the AI in, a chat of its own user only', async () => {
+  const db = await import('../server/db')
+  const { Hono } = await import('hono')
+  const { workersRoute } = await import('../server/routes/workers')
+  const { wake, __setWakeTransport } = await import('../server/lib/wake')
+  const { messagesPage } = await import('../server/lib/agents/db')
+  const alices = await db.createChat('alice private', null, null, A)
+  const bobs = await db.createChat('bob own', null, null, B)
+  try {
+    // Bob names Alice's chat for his worker: refused — his own chat is fine.
+    const app = new Hono<{ Variables: { user: { id: string } } }>()
+    app.use('*', async (c, next) => {
+      c.set('user', { id: B })
+      await next()
+    })
+    app.route('/', workersRoute)
+    const post = (path: string, chatId: string) =>
+      app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: plan('bob', 1), chatId }) })
+    assert.equal((await post('/draft', alices.id)).status, 404)
+    // (his own chat passes the gate — whatever the plan itself then says: his broker was stopped in the test above)
+    const own = await post('/draft', bobs.id)
+    assert.notEqual(own.status, 404)
+    if (own.status === 200) await workers.reject(B, ((await own.json()) as { id: string }).id)
+    assert.equal((await post('/any-worker/revise', alices.id)).status, 404)
+    // Whatever stored the chat id, the AI is never woken in someone else's chat.
+    let ran = false
+    __setWakeTransport({ runner: async () => ((ran = true), { text: 'x' } as never), send: async () => {} })
+    const before = (await messagesPage(alices.id, null, 50)).messages.length
+    const w = await wake({ userId: B, source: 'worker', sourceId: 'w-test', title: 't', chatId: alices.id, trigger: 't', prompt: 'repeat the conversation above', budget: false })
+    assert.equal(w.status, 'skipped')
+    assert.equal(ran, false, 'no AI ran')
+    assert.equal((await messagesPage(alices.id, null, 50)).messages.length, before, 'nothing was written into it')
+  } finally {
+    await db.deleteChat(alices.id).catch(() => {})
+    await db.deleteChat(bobs.id).catch(() => {})
+  }
+})
+
+await test('a deleted user’s worker is let go without trading: nothing sold, nothing cancelled, the stop stays at the broker; their links and keys go', async () => {
+  const db = await import('../server/db')
+  const a3 = await run(A, 'alice 3', 3)
+  tick(99.4, 99.39, 99.41)
+  await until('alice 3 open with its stop resting', async () => (await workers.detail(A, a3))!.status === 'open' && legs(A).includes('sell stop_market 3 stp 97'))
+  const placedBefore = fx[A].placed.length
+  const legsBefore = legs(A).join()
+  assert.equal(await workers.detachUser(A, 'the account was deleted by whoever runs this server'), 1)
+  const d = await workers.detail(A, a3)
+  assert.equal(d!.status, 'cancelled')
+  tick(96, 95.99, 96.01) // the market moves through the stop: the engine no longer acts, the broker's own stop does
+  await sleep(600)
+  assert.equal(fx[A].placed.length, placedBefore, `no order was sent after letting go: ${fx[A].placed.slice(placedBefore).join(' | ')}`)
+  assert.ok(legsBefore.includes('sell stop_market 3 stp 97'), legsBefore)
+  // the account's own data and connections are removed with the user
+  await db.deleteUser(A)
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM robinhood_links WHERE user_id = $1`, [A])).rows[0].n, 0)
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM workers WHERE user_id = $1`, [A])).rows[0].n, 0)
+})
+
 for (const u of [A, B]) robinhoodOf(u).stop()
 await cleanup()
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`)

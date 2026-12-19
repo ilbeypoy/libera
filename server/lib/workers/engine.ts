@@ -3723,6 +3723,23 @@ export class WorkerEngine extends EventEmitter {
     return mine.length
   }
 
+  /**
+   * The user was deleted by whoever runs the server: their workers stop here WITHOUT trading. Nothing is
+   * cancelled and nothing is sold — what rests at the broker (stops, targets) stays there, in their own account,
+   * for them to manage in the broker's own app. Returns how many were let go.
+   */
+  async detachUser(userId: string, reason: string): Promise<number> {
+    const mine = [...this.live.values()].filter((l) => l.userId === userId)
+    for (const l of mine)
+      await this.enqueue(l.id, async () => {
+        if (!this.live.has(l.id)) return
+        await this.setStatus(l, 'cancelled', { ended_at: Date.now(), error: reason })
+        await this.event(l, 'status', reason)
+        this.retire(l)
+      })
+    return mine.length
+  }
+
   /** Clear the attention flag after the user checked IBKR. */
   async resume(userId: string, id: string): Promise<{ ok: boolean; error?: string }> {
     const l = this.live.get(id)

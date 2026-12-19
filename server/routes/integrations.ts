@@ -3,6 +3,7 @@
  * modules appended to the system prompt when enabled. MCP servers = extra remote
  * MCP endpoints injected into the Grok tool set when enabled.
  */
+import { connectorRefusal } from '../lib/mcp-connect'
 import { Hono } from 'hono'
 import {
   listSkills, createSkill, updateSkill, deleteSkill,
@@ -38,10 +39,14 @@ mcp.post('/', async (c) => {
   const label = (b.label ?? '').trim()
   const url = (b.url ?? '').trim()
   if (!label || !/^https?:\/\//i.test(url)) return c.json({ error: 'label and a valid http(s) url are required' }, 400)
+  const refused = connectorRefusal(url)
+  if (refused) return c.json({ error: refused }, 400)
   return c.json(await createMcpServer(c.get('user')!.id, label, url, (b.allowedTools ?? '').trim()))
 })
 mcp.patch('/:id', async (c) => {
   const b = (await c.req.json().catch(() => ({}))) as { label?: string; url?: string; allowedTools?: string; enabled?: boolean }
+  const refused = connectorRefusal(b.url ?? '')
+  if (refused) return c.json({ error: refused }, 400)
   const ok = await updateMcpServer(c.get('user')!.id, c.req.param('id'), {
     label: (b.label ?? '').trim(), url: (b.url ?? '').trim(), allowedTools: (b.allowedTools ?? '').trim(), enabled: b.enabled !== false,
   })
