@@ -1,0 +1,66 @@
+%% Libera report — house theme (IEEE-quality look). Fill this in; keep the structure.
+%%
+%% WORKFLOW (in the sandbox):
+%%   1. For EACH chart: pull the stock's history to a CSV (data_fetch kind:"history"), then
+%%      python3 /mnt/skills/pdf/scripts/make-chart.py DELL_1D.csv DELL  -> dell.png (real data).
+%%   2. cp /mnt/skills/pdf/scripts/report-template.tex report.tex   and edit the content below.
+%%   3. pdflatex -interaction=nonstopmode -halt-on-error report.tex   (run twice for refs)
+%%      pdflatex -interaction=nonstopmode report.tex
+%%   4. cp report.pdf /mnt/user-data/outputs/   then call present_files.
+%%
+%% Single column by default; for two columns use \documentclass[twocolumn]{libera}.
+%% Figures: \includegraphics[width=\lbfigwidth]{NAME.png}  (any png name, one per chart).
+%% Gain/loss colour: {\color{lbup}+12,3\%}  {\color{lbdown}-8,1\%}.
+%% Write in the user's language (Turkish → Turkish). Add a \section per stock with several
+%% real paragraphs (temel, teknik, haber/katalizör, destek-direnç, tez). Tables use booktabs.
+\documentclass{libera}
+
+\title{İzleme Listesi --- Derin Analiz Raporu}
+\author{\IEEEauthorblockN{Libera Araştırma Masası}
+\IEEEauthorblockA{\textit{ABD Hisse Senedi Araştırması} \\ 27 Haziran 2026}}
+
+\begin{document}
+\maketitle
+
+\section{Yönetici Özeti}
+Bir-iki paragraflık üst-bakış: listede neler öne çıkıyor, genel tez. Sonra özet tablo:
+
+\begin{table}[H]
+\centering
+\caption{İzleme listesi --- genel görünüm}
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+\textbf{Hisse} & \textbf{Fiyat} & \textbf{6A Getiri} & \textbf{Teknik Sinyal}\\
+\midrule
+\$DELL & 399{,}49 & {\color{lbup}+213{,}4\%} & Nötr\\
+\$PLTR & 112{,}93 & {\color{lbdown}-38{,}7\%} & Güçlü Sat\\
+\$IBM  & 271{,}63 & {\color{lbdown}-11{,}2\%} & Güçlü Al\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{\$DELL --- Dell Technologies}
+Birkaç dolu paragraf: temel görünüm (piyasa değeri, F/K, EPS, segmentler), teknik tablo
+(RSI, MACD, hareketli ortalamalar, ADX), güncel haber/katalizörler ve destek-direnç
+seviyeleri, ardından net bir değerlendirme/tez.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\lbfigwidth]{dell.png}
+\caption{\$DELL --- 6 aylık fiyat ve hareketli ortalamalar.}
+\end{figure}
+
+\section{\$PLTR --- Palantir}
+Aynı yapı: temel + teknik + haber + destek-direnç + tez. Her hissenin kendi grafiği olur.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\lbfigwidth]{pltr.png}
+\caption{\$PLTR --- 6 aylık fiyat ve hareketli ortalamalar.}
+\end{figure}
+
+\section{Notlar}
+Veri kaynakları ve tarih aralığı; ardından kısa bir uyarı. \emph{Bu rapor yatırım tavsiyesi
+niteliğinde değildir; piyasa risk içerir.}
+
+\end{document}

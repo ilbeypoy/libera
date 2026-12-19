@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Libera Bridge</title>
+    <style>
+      /* The same hand as the Libera app: black, white and graphite; colour only for a state. */
+      :root {
+        color-scheme: dark;
+        --bg: #0a0a0a; --panel: #111111; --field: #0e0e0e; --raise: #1c1c1c;
+        --line: #232323; --hair: #1a1a1a; --focus: #5a5a5a;
+        --fg: #fafafa; --fg2: #c8c8c8; --fg3: #8f8f8f; --fg4: #6a6a6a; --fg5: #4a4a4a;
+        --up: #2ecc8f; --down: #ff5c4d; --warn: #f5a623;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --bg: #ffffff; --panel: #fafafa; --field: #ffffff; --raise: #efefef;
+          --line: #e2e2e2; --hair: #eeeeee; --focus: #9a9a9a;
+          --fg: #0a0a0a; --fg2: #3a3a3a; --fg3: #6b6b6b; --fg4: #8f8f8f; --fg5: #b8b8b8;
+          --up: #0f9d6a; --down: #d93a2b; --warn: #b7791f;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { width: 340px; margin: 0; padding: 14px 14px 12px; background: var(--bg); color: var(--fg); font: 13px/18px Inter, -apple-system, 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+      header { display: flex; align-items: center; gap: 10px; }
+      header img { width: 22px; height: 22px; border-radius: 6px; }
+      h1 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.01em; }
+      .state { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg2); }
+      .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg5); }
+      .dot.on { background: var(--up); } .dot.wait { background: var(--warn); } .dot.down { background: var(--down); }
+      p { margin: 10px 0 0; font-size: 12px; line-height: 17px; color: var(--fg3); }
+      label { display: block; margin: 12px 0 5px; font-size: 12px; color: var(--fg3); }
+      input[type='text'], input[type='password'], input[type='url'] { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--fg); font: inherit; outline: none; transition: border-color 0.15s; }
+      input:focus { border-color: var(--focus); }
+      input::placeholder { color: var(--fg5); }
+      .actions { display: flex; gap: 8px; margin-top: 12px; }
+      button { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg); font: inherit; font-weight: 500; cursor: pointer; transition: background-color 0.15s, border-color 0.15s; }
+      button:hover { background: var(--raise); }
+      button.white { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+      button.white:hover { opacity: 0.9; background: var(--fg); }
+      button.quiet { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; font-weight: 400; font-size: 12px; color: var(--fg3); }
+      button.quiet:hover { color: var(--fg); }
+      button:disabled { opacity: 0.4; cursor: default; }
+      .rows { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; }
+      .row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; }
+      .row + .row { border-top: 1px solid var(--hair); }
+      .row .words { flex: 1; min-width: 0; }
+      .row .title { display: block; }
+      .row .sub { display: block; font-size: 12px; line-height: 16px; color: var(--fg3); }
+      .row .value { font-size: 12px; color: var(--fg2); font-variant-numeric: tabular-nums; }
+      /* a switch, as in the app */
+      .switch { position: relative; flex: none; width: 30px; height: 18px; border: 0; padding: 0; border-radius: 9px; background: var(--fg5); }
+      .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); transition: transform 0.15s; }
+      .switch[aria-checked='true'] { background: var(--fg); }
+      .switch[aria-checked='true']::after { transform: translateX(12px); }
+      .switch:hover { background: var(--fg4); } .switch[aria-checked='true']:hover { background: var(--fg); }
+      h2 { margin: 16px 0 6px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--fg3); display: flex; justify-content: space-between; }
+      .list { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); max-height: 168px; overflow-y: auto; }
+      .item { display: flex; justify-content: space-between; gap: 10px; height: 28px; align-items: center; font-size: 12px; color: var(--fg2); }
+      .item + .item { border-top: 1px solid var(--hair); }
+      .item .host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .item .how { flex: none; color: var(--fg3); font-variant-numeric: tabular-nums; }
+      .item .how.bad { color: var(--down); }
+      .empty { padding: 8px 0; font-size: 12px; color: var(--fg4); }
+      footer { margin-top: 10px; font-size: 11px; line-height: 15px; color: var(--fg4); }
+      .hidden { display: none; }
+      .problem { color: var(--down); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon48.png" alt="" />
+      <h1>Libera Bridge</h1>
+      <span class="state"><span id="dot" class="dot"></span><span id="state">Not set up</span></span>
+    </header>
+
+    <!-- not paired yet: the two things it needs -->
+    <section id="setup">
+      <p>Lets your own Libera server read web pages through this browser, the way you would see them.</p>
+      <label for="server">Your Libera’s address</label>
+      <input id="server" type="url" placeholder="https://libera.example.com" autocomplete="off" spellcheck="false" />
+      <label for="token">Pairing code</label>
+      <input id="token" type="password" placeholder="lbx_…" autocomplete="off" spellcheck="false" />
+      <p id="hint">In Libera: Apps → Chrome → Pair a browser. The code is shown once.</p>
+      <div class="actions">
+        <button class="white" id="save">Connect</button>
+        <button id="cancel" class="hidden">Cancel</button>
+      </div>
+    </section>
+
+    <!-- paired: what it does, and the switches -->
+    <section id="paired" class="hidden">
+      <div class="rows">
+        <div class="row">
+          <span class="words"><span class="title" id="where">—</span><span class="sub" id="whereSub">Your Libera</span></span>
+          <button class="quiet" id="change">Change</button>
+        </div>
+        <div class="row">
+          <span class="words"><span class="title">Reading pages</span><span class="sub" id="pauseSub">On: your agents can read pages through this browser</span></span>
+          <button class="switch" id="pause" role="switch" aria-checked="true" aria-label="Reading pages"></button>
+        </div>
+        <div class="row">
+          <span class="words"><span class="title">Open pages in front</span><span class="sub">Off: a page that needs a tab opens in the background and closes by itself</span></span>
+          <button class="switch" id="renderActive" role="switch" aria-checked="false" aria-label="Open pages in front"></button>
+        </div>
+        <div class="row" id="siteRow">
+          <span class="words"><span class="title">Search the way you would</span><span class="sub" id="siteSub">Off: a search address is opened in a tab as it is</span></span>
+          <button class="switch" id="siteSteps" role="switch" aria-checked="false" aria-label="Search the way you would"></button>
+        </div>
+      </div>
+      <h2><span>Read lately</span><span id="count"></span></h2>
+      <div class="list" id="recent"><div class="empty">Nothing yet.</div></div>
+      <div class="actions">
+        <button id="clear">Unpair this browser</button>
+      </div>
+    </section>
+
+    <footer>Plain page views only: no cookies are sent with a fetch, nothing is clicked or typed — except a listed site's own search box, when you switch that on — and addresses inside your network are refused. <span id="version"></span></footer>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,77 @@
+Libera
+Copyright 2026 The Libera authors
+
+This product is licensed under the Apache License, Version 2.0 (see the LICENSE file).
+
+--------------------------------------------------------------------------------
+Read this before you use it
+--------------------------------------------------------------------------------
+
+Libera is an UNFINISHED, EXPERIMENTAL personal project. It is published for
+educational, research and personal use. It changes often, it has not been audited
+or certified by anyone, and it contains errors.
+
+NO WARRANTY. As sections 7 and 8 of the LICENSE say, the software is provided
+"AS IS", without warranties or conditions of any kind, and its authors and
+contributors are not liable for any damages arising from its use. Nothing in
+this repository promises that the software works, is complete, is secure, is
+fit for any purpose, or will place, change or cancel any order as intended.
+
+ALL RISK IS THE USER'S. Whoever installs, runs or uses Libera does so entirely
+at their own risk and is solely responsible for what they do with it: for every
+connection they make to a brokerage or any other service, for every order that
+reaches a brokerage account, for every automation they switch on, and for every
+gain or loss that follows. The authors are not responsible for any profit made
+or any loss suffered.
+
+NOT A FINANCIAL SERVICE. Libera is not a bank, a broker, a dealer, an investment
+adviser, a portfolio manager, a fund or a signal service, and it is not
+registered with, licensed by or supervised by any financial regulator. Nothing
+it or its AI agents produce is investment, financial, tax or legal advice.
+
+NOBODY MAY BE PAID FOR BEING COPIED. The copy-trading feature is for private,
+unpaid use between people who know each other. It must not be offered for a fee,
+a share of profit or any other benefit, to the public, or as a business.
+
+The full text is in DISCLAIMER.md. It is part of the terms on which this
+software is offered: if you do not accept it, do not use the software.
+
+--------------------------------------------------------------------------------
+Third parties
+--------------------------------------------------------------------------------
+
+Libera is not affiliated with, endorsed by or sponsored by Robinhood, Interactive
+Brokers, xAI, EODHD, Telegram, Google or any other company whose service it can
+connect to. Their names and marks belong to their owners and are used only to
+say what the software connects to. The brand marks drawn in the application are
+taken from the Simple Icons project (CC0 1.0).
+
+--------------------------------------------------------------------------------
+Code that came from elsewhere
+--------------------------------------------------------------------------------
+
+server/lib/xai-oauth.ts (signing in with a Grok plan) was ported from Hermes Agent,
+https://github.com/NousResearch/hermes-agent, which is under the MIT License:
+
+  Copyright (c) 2025 Nous Research
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+The program that reads documents in the sandbox (sandbox/extract-text) lists the
+models and libraries it uses in sandbox/extract-text/NOTICE.

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <!-- the workspace mark of the app (src/app/icons.tsx, WorkspaceMark): the same gradient, at 166° -->
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="11.31" y1="-2.82" x2="20.69" y2="34.82">
+      <stop offset="0" stop-color="#a0dcdc"/>
+      <stop offset="0.18" stop-color="#9fd6e8"/>
+      <stop offset="0.30" stop-color="#86a6e4"/>
+      <stop offset="0.40" stop-color="#a48cee"/>
+      <stop offset="0.48" stop-color="#cc78d4"/>
+      <stop offset="0.57" stop-color="#f07e98"/>
+      <stop offset="0.66" stop-color="#ffae7c"/>
+      <stop offset="0.78" stop-color="#ffd292"/>
+      <stop offset="0.90" stop-color="#f8e8c4"/>
+      <stop offset="1" stop-color="#f2f6ee"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="9.4" fill="url(#g)"/>
+</svg>

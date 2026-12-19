@@ -1,0 +1,38 @@
+extract-text
+Copyright 2026 The Libera authors
+
+Licensed under the Apache License, Version 2.0 (see the LICENSE file at the root of
+this repository).
+
+--------------------------------------------------------------------------------
+What is not ours
+--------------------------------------------------------------------------------
+
+Nothing below is kept in this repository. The sandbox image downloads each piece
+from its publisher when it is built (sandbox/Dockerfile), and the program downloads
+a missing model itself.
+
+PaddleOCR models (text detection and recognition)
+  Trained by the PaddlePaddle authors: https://github.com/PaddlePaddle/PaddleOCR
+  Licence: Apache-2.0.
+  - The detector (PP-OCRv4 mobile), in ONNX form as published by the RapidOCR
+    project: https://github.com/RapidAI/RapidOCR (Apache-2.0).
+  - The recognisers, in ONNX form from the collection
+    https://huggingface.co/xberg-io/paddleocr-onnx-models (Apache-2.0).
+
+PDFium (drawing PDF pages)
+  https://pdfium.googlesource.com/pdfium/ — Copyright The PDFium Authors,
+  BSD-3-Clause and Apache-2.0; it carries third-party code under their own licences.
+  The built library comes from https://github.com/bblanchon/pdfium-binaries
+  (packaging: MIT, Copyright Benoit Blanchon). The licence texts that come with it
+  are installed beside the library, in /opt/extract-text/lib/licenses in the image.
+
+ONNX Runtime (running the models)
+  https://github.com/microsoft/onnxruntime — Copyright Microsoft Corporation, MIT.
+  Linked into the program through the `ort` crate (MIT OR Apache-2.0), which
+  downloads a prebuilt runtime when the program is built.
+
+Rust crates
+  Listed with their versions in Cargo.lock. Every one is under a permissive licence
+  (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0 or a choice
+  among them); `cargo metadata` prints the licence of each.

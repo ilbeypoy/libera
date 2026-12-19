@@ -1,0 +1,42 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# build output
+dist/
+dist-ssr/
+*.local
+extension/dist-firefox/
+
+# sandbox build artifact — synced from tools/ by `npm run sandbox:build`
+sandbox/skills-bundle/
+
+# local showcase artifact (PDF samples) — not part of the app
+ieee-sample*.pdf
+
+# data (SQLite db + WAL)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# editor / os
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.tsbuildinfo
+
+# written by the script that makes this folder
+.made-by-make-public

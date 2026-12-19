@@ -1,0 +1,4 @@
+# never part of the image build: local build output and downloaded pieces
+extract-text/target
+extract-text/models
+extract-text/lib
