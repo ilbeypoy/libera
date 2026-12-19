@@ -9,8 +9,8 @@ brokerage account, it does — ask a lawyer who is licensed where you live.
 
 ## In short
 
-- Libera is **free, open-source software for educational, research and personal use**. You run it
-  yourself, on your own computer or server, for your own account.
+- Libera is a **personal hobby project**: **free, open-source software for educational, research and
+  personal use**. You run it yourself, on your own computer or server, for your own account.
 - It is **not a bank, not a broker or dealer, not an investment adviser, not a portfolio manager, not a
   fund and not a signal service**. It is not registered with, licensed by
   or supervised by any financial regulator anywhere. Nobody behind it holds your money or your securities.
@@ -61,7 +61,7 @@ your own browser, and an optional feature that lets one person's own account
 mirror the trades of another person who invited them ("copy trading").
 
 It is published so that people can **study how such a system is built, experiment with it, and use it
-for themselves**. It is a personal project released to the public. It is experimental: it has not been
+for themselves**. It is a personal hobby project released to the public. It is experimental: it has not been
 audited, certified or tested to the standard of software that financial institutions use, and it changes
 often.
 
@@ -404,7 +404,7 @@ gives no personalised investment advice.
 under MiFID II or from the FCA. Nothing here is investment advice, a personal recommendation, investment
 research or a financial promotion.
 
-**Türkiye.** *Libera* "özgür" demektir. **Libera bir banka değildir** (bir kurulumun çalıştığı internet
+**Türkiye.** *Libera* "özgür" demektir ve kişisel bir hobi projesi olarak yayımlanmaktadır. **Libera bir banka değildir** (bir kurulumun çalıştığı internet
 adresi ne olursa olsun); banka gibi faaliyet göstermez, mevduat veya katılım fonu kabul etmez, kimsenin parasını ya da sermaye
 piyasası aracını saklamaz, kredi vermez, ödeme hizmeti sunmaz ve hiçbir kurumdan alınmış bir faaliyet izni
 yoktur. Bu yazılımın yazarları Sermaye Piyasası Kurulu'ndan yetki almış bir yatırım kuruluşu değildir;

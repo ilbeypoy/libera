@@ -1,15 +1,26 @@
 # Libera
 
+> [!CAUTION]
+> **Read this before you use it.** Libera is an **unfinished, experimental personal hobby project**,
+> published for **educational, research and personal use**. It is **not a bank, a broker, an investment
+> adviser or a financial service**, and **nothing it or its agents say is investment advice**.
+>
+> - It can place **real orders in a real brokerage account**. It has bugs, and it comes with **no warranty**.
+> - **All risk is yours** — every order, every gain and every loss. Its authors accept **no liability**.
+> - **Nobody may be paid** for being copied, for copying, or for trade ideas.
+> - The sites it reads through your browser and the AI account you connect have **terms of their own**: a
+>   site or a provider can block or close your account.
+> - On **somebody else's installation**, your broker connection and your data are in their hands.
+>
+> Read the [disclaimer](DISCLAIMER.md) and the [notice](NOTICE) before you connect anything. If you do not
+> accept them, do not use it.
+>
+> **Türkçe:** Libera bir banka değildir ve yatırım tavsiyesi vermez; kişisel bir hobi projesidir. Tüm
+> kararlar, kazançlar ve zararlar kullanıcıya aittir. Ayrıntı: [Türkiye notu](DISCLAIMER.md#14-country-notes).
+
 Self-hosted AI agents for your own investing: research, a live view of your brokerage accounts, an order
 ticket, plans that run by themselves, and private copy trading between people who each keep their own
 account. You install it on your own machine, connect your own accounts, and every decision stays yours.
-
-> **Read this first.** Libera is an **unfinished, experimental personal project**, published for
-> **educational, research and personal use**. It is **not a bank, a broker, an investment adviser or a
-> financial service**, and **nothing it or its agents say is investment advice**. It can place **real orders
-> in a real brokerage account**; it has bugs; it comes with **no warranty**; and **all risk — every order,
-> every gain and every loss — is yours**. Read the [disclaimer](DISCLAIMER.md) and the [notice](NOTICE)
-> before you connect anything. If you do not accept them, do not use it.
 
 ![An agent answering a question about the portfolio](docs/screenshots/agent-answer.png)
 
