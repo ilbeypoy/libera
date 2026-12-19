@@ -1,0 +1,5 @@
+# Which dependencies may run their install scripts (pnpm 11+ reads it here; package.json's "pnpm" field is kept
+# for older pnpm). esbuild checks its binary for this platform; better-sqlite3 fetches or builds its binding.
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true

@@ -15,7 +15,8 @@ import { logger } from 'hono/logger'
 import { streamSSE } from 'hono/streaming'
 import { onUserEvent } from './lib/user-events'
 import { env, isProd, hasXai, hasEodhd } from './env'
-import { getSettings, saveSettings, searchAllMessages, countUsers, initDb } from './db'
+import { getSettings, saveSettings, searchAllMessages, countUsers, initDb, sealPlainTelegramTokens } from './db'
+import { ensureSetupCode, setupCodeFile } from './lib/setup-code'
 import type { AppSettings } from '../shared/types'
 import { authMiddleware, requireAuth, requireAdmin, csrfGuard } from './auth'
 import { auth } from './routes/auth'
@@ -294,6 +295,7 @@ if (isProd) {
 // Bring up the schema before we accept any request, then start the background jobs.
 async function start() {
   await initDb()
+  await sealPlainTelegramTokens().then((n) => n && console.log(`[vault] sealed ${n} Telegram token(s) kept in plain text before`)).catch((e) => console.error('[vault] sealing Telegram tokens:', e))
   await initAgentsDb()
   await initTableDb()
   await initConnectorsDb()
@@ -348,7 +350,12 @@ async function start() {
       `  xAI:   ${hasXai ? 'a key in the environment' : 'no key in the environment — each person signs in with Grok or adds a key in Apps'} · newest model ${DEFAULT_MODEL}`,
     )
     console.log(`  EODHD: ${hasEodhd ? 'ready' : 'NO KEY'}`)
-    console.log(`  Auth:  ${users === 0 ? 'first-run setup required' : `${users} user(s)`}\n`)
+    if (users > 0) console.log(`  Auth:  ${users} user(s)\n`)
+    else {
+      // Nobody has an account yet: the first one is made with a code from here, not by whoever arrives first.
+      const code = await ensureSetupCode()
+      console.log(`  Auth:  first-run setup — open the app and make the first account with this setup code:\n\n           ${code}\n\n         (it is also in ${setupCodeFile}, readable by this server's user only)\n`)
+    }
   })
   // A table that was in the middle of a job when the server went down takes it up again from its board
   // (the live process only: a second process on the same database must not work the same job twice).

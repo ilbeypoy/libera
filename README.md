@@ -320,10 +320,50 @@ disclaimer](DISCLAIMER.md#11-security).
 
 ## Install
 
-You need **Node.js 20.10 or newer**, **pnpm**, **PostgreSQL 16**, and — for the code sandbox — **Docker**.
+### On a server of your own (Ubuntu 22.04+ or Debian 12+)
 
 ```bash
-git clone <your copy of this repository> libera
+curl -fsSLO https://raw.githubusercontent.com/ilbeypoy/libera/main/install.sh
+less install.sh            # read it before you run it
+sudo bash install.sh
+```
+
+It asks before it starts, then: installs what is missing (git, Node.js 22 from nodejs.org with its checksum
+checked, pnpm, Docker, the PostgreSQL client); makes a system user `libera` and puts the code in `/opt/libera`;
+starts PostgreSQL in Docker with a random password; builds the app and the code sandbox; runs it as the
+systemd service `libera`, **listening on 127.0.0.1 only**; and prints the **setup code** the first account is
+made with. `bash install.sh --help` lists the options (`--database-url` for a database you already have,
+`--port`, `--no-sandbox`, `--dir`, `--ref`).
+
+The user `libera` is put in the `docker` group to start sandboxes — on that machine, that is as much as
+root. Try it on a machine of its own first (see [Security](#security)).
+
+### The `libera` command
+
+Run `libera` for a menu, or a command directly:
+
+| | |
+| --- | --- |
+| `libera status` · `libera doctor` | Is it running — and a check of everything: the service, the database, Docker and the sandbox, disk, memory, the permissions of `.env` and the vault key, the certificate. |
+| `libera start` · `stop` · `restart` · `logs` | The service, and its log (`logs --errors`: the last day's problems). |
+| `libera users` · `password <user>` · `signout <user>` | The accounts; a new password (asked twice, or `--generate`), which signs that person out everywhere. |
+| `libera setup-code` | The first-run code, while no account exists. |
+| `libera online <domain>` · `libera local` | Put it on the internet with HTTPS — Caddy, with a certificate it gets and renews itself, ports 80 and 443 opened in ufw — and take it back to this machine only. The domain's DNS must point at the server. |
+| `libera tunnel` | The `ssh -L …` command that reaches a local-only server from your own computer: nothing is opened on the server. |
+| `libera port <n>` | Listen on another port. |
+| `libera update` | New code: a backup first, then install, build and restart — and back to the version before if it does not come up. |
+| `libera backup` · `restore <file>` | The database, the data folder (with the vault key) and `.env` in one archive, readable by root only (`--with-files`: the agents' files too). |
+| `libera sandbox` | (Re)build the code sandbox's image. |
+
+It never prints a key, a token or the database password.
+
+### By hand, or for development
+
+You need **Node.js 20.10 or newer**, **pnpm** (11 or newer), **PostgreSQL 16**, and — for the code sandbox —
+**Docker**.
+
+```bash
+git clone https://github.com/ilbeypoy/libera.git
 cd libera
 pnpm install
 
@@ -339,8 +379,9 @@ pnpm sandbox:build          # optional: the image agents run code in (needs Dock
 pnpm start                  # http://localhost:8787
 ```
 
-The tables are created at the first start. Open the address: the first person to arrive creates the first
-account, which is the one that runs the installation.
+The tables are created at the first start. The server then prints a **setup code** (also kept in
+`data/secrets/setup-code`, readable by the server's user only): the first account — the one that runs the
+installation — is made with it, so a new server does not belong to whoever finds it first.
 
 Then, inside the app:
 
@@ -353,7 +394,7 @@ Then, inside the app:
 
 For development, `pnpm dev` runs the pages with live reload on port 5173 and the server on 8787.
 
-**On a server.** Put it behind a reverse proxy that terminates TLS, set `HOST=127.0.0.1` and
+**On a server by hand.** Put it behind a reverse proxy that terminates TLS, keep `HOST=127.0.0.1`, set
 `PUBLIC_APP_URL` to the public address, and keep `data/` (uploads, sandbox files, and
 `data/secrets/vault.key`, the key that seals every stored secret) on a disk that is backed up. Without that
 key, stored keys and sign-ins cannot be read again. Being copied from another server needs a public https
@@ -368,7 +409,7 @@ Only what the process needs to start is in `.env`:
 | | |
 | --- | --- |
 | `DATABASE_URL` | The PostgreSQL connection. |
-| `PORT`, `HOST` | Where the server listens (8787, all interfaces by default). |
+| `PORT`, `HOST` | Where the server listens (8787, on 127.0.0.1 — this machine only — by default). |
 | `PUBLIC_APP_URL` | The address people — and other Libera servers — reach it at. |
 
 Everything else is set in the app and kept in the database: AI accounts and keys, the market-data key, the

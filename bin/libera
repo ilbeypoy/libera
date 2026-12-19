@@ -1,0 +1,383 @@
+#!/usr/bin/env bash
+# libera — look after a Libera installation made by install.sh. Run it with no arguments for the menu.
+#
+#   libera status            is it running, where, which version
+#   libera doctor            check everything: service, database, Docker, sandbox, disk, ports, keys, certificate
+#   libera start|stop|restart
+#   libera logs [--errors]   follow the log (or the errors of the last day)
+#   libera users             the accounts
+#   libera password [user]   a new password (asked twice, or --generate); signs that user out everywhere
+#   libera signout <user>    sign a user out everywhere
+#   libera setup-code        the first-run code, while no account exists
+#   libera online <domain>   put it on the internet with HTTPS (Caddy, automatic certificate; opens 80/443)
+#   libera local             back to this machine only
+#   libera port <n>          listen on another port
+#   libera tunnel            the ssh command that reaches a local-only server from your computer
+#   libera update            new code, with a backup first and a way back if it does not start
+#   libera backup [dir]      database + data + settings in one archive (--with-files: the agents' files too)
+#   libera restore <file>    put a backup back
+#   libera sandbox           (re)build the code sandbox image
+#
+# Every change that needs root asks for sudo. It never prints a key, a token or the database password.
+set -Eeuo pipefail
+
+DIR=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+SVC=libera
+APP_USER=libera
+DB_MODE=url
+DB_CONTAINER=
+if [ -f "$DIR/.libera-install" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in SVC|APP_USER|DB_MODE|DB_CONTAINER) [[ "$v" =~ ^[A-Za-z0-9_.-]*$ ]] && printf -v "$k" '%s' "$v" ;; esac
+  done < "$DIR/.libera-install"
+fi
+ENV_FILE="$DIR/.env"
+CADDY_SITE=/etc/caddy/libera.caddy
+STATE="$DIR/.libera-state"
+
+# LIBERA_YES=1 answers yes to every question (scripts, tests)
+confirm() { [ "${LIBERA_YES:-0}" = 1 ] && return 0; local ans; read -r -p "$1 [y/N] " ans </dev/tty; [[ "$ans" =~ ^[yY] ]]; }
+bold=$'\e[1m'; dim=$'\e[2m'; red=$'\e[31m'; green=$'\e[32m'; yellow=$'\e[33m'; off=$'\e[0m'
+[ -t 1 ] || { bold=; dim=; red=; green=; yellow=; off=; }
+say() { printf '%s\n' "$*"; }
+ok() { printf '  %s✓%s %s\n' "$green" "$off" "$*"; }
+warn() { printf '  %s!%s %s\n' "$yellow" "$off" "$*"; }
+bad() { printf '  %s✗%s %s\n' "$red" "$off" "$*"; FAILS=$((FAILS + 1)); }
+die() { printf '%s%s%s\n' "$red" "$*" "$off" >&2; exit 1; }
+FAILS=0
+
+root() { if [ "$(id -u)" -ne 0 ]; then exec sudo -- "$0" "${ARGS[@]}"; fi; }
+# A value from .env — only the ones that are not secret.
+env_get() {
+  case "$1" in PORT|HOST|PUBLIC_APP_URL|SANDBOX_DISK|SANDBOX_IMAGE) ;; *) die "env_get: $1 is not read here" ;; esac
+  [ -f "$ENV_FILE" ] || return 0
+  sed -n "s/^$1=//p" "$ENV_FILE" | tail -1
+}
+env_set() {
+  local k=$1 v=$2 tmp
+  tmp=$(mktemp "$DIR/.env.XXXXXX")
+  { grep -v "^$k=" "$ENV_FILE" || true; printf '%s=%s\n' "$k" "$v"; } > "$tmp"
+  chown --reference="$ENV_FILE" "$tmp"; chmod 600 "$tmp"; mv "$tmp" "$ENV_FILE"
+}
+state_get() { [ -f "$STATE" ] || return 0; sed -n "s/^$1=//p" "$STATE" | tail -1; }
+state_set() { { grep -v "^$1=" "$STATE" 2>/dev/null || true; printf '%s=%s\n' "$1" "$2"; } > "$STATE.tmp"; mv "$STATE.tmp" "$STATE"; }
+port() { local p; p=$(env_get PORT); echo "${p:-8787}"; }
+as_app() { runuser -u "$APP_USER" -- env HOME="/var/lib/$APP_USER" bash -c "cd '$DIR' && $*"; }
+cli() { local a; a=$(printf '%q ' "$@"); as_app "node_modules/.bin/tsx scripts/libera-cli.ts $a"; }
+health() { curl -fsS --max-time 5 "http://127.0.0.1:$(port)/api/health" 2>/dev/null; }
+wait_up() {
+  for _ in $(seq 1 "${1:-60}"); do health >/dev/null && return 0; sleep 1; done
+  return 1
+}
+# git as root in a folder the app's user owns: said to be safe for this folder only
+g() { git -c safe.directory="$DIR" -C "$DIR" "$@"; }
+version() { g rev-parse --short HEAD 2>/dev/null || sed -n 's/^ *"version": *"\(.*\)".*/\1/p' "$DIR/package.json" | head -1; }
+
+cmd_status() {
+  local active h url
+  active=$(systemctl is-active "$SVC" 2>/dev/null || true)
+  h=$(health || true)
+  url=$(env_get PUBLIC_APP_URL)
+  say "${bold}Libera${off} $(version)  ·  $DIR"
+  if [ "$active" = active ] && [ -n "$h" ]; then ok "running since $(systemctl show -p ActiveEnterTimestamp --value "$SVC")"
+  elif [ "$active" = active ]; then warn "the service is up but does not answer yet on 127.0.0.1:$(port)"
+  else bad "not running ($active) — libera start, or libera logs --errors"; fi
+  say "    listens on $(env_get HOST):$(port)   ·   reached at ${url:-?}"
+  [ -n "$h" ] && say "    $h"
+  return 0
+}
+
+cmd_doctor() {
+  root
+  say "${bold}Libera — check${off}  $(version)  ·  $DIR"
+  say "${dim}service${off}"
+  if systemctl is-active --quiet "$SVC"; then ok "service $SVC is running"; else bad "service $SVC is not running — libera start; libera logs --errors"; fi
+  if health >/dev/null; then ok "it answers on 127.0.0.1:$(port)"; else bad "nothing answers on 127.0.0.1:$(port)"; fi
+  local host; host=$(env_get HOST)
+  if [ "$host" = 127.0.0.1 ] || [ "$host" = localhost ]; then ok "listens on this machine only ($host)"; else warn "listens on $host — reachable from other machines directly, not only through HTTPS"; fi
+  local errs; errs=$(journalctl -u "$SVC" -p err --since -1h --no-pager -q 2>/dev/null | wc -l)
+  [ "$errs" -eq 0 ] && ok "no errors in the log in the last hour" || warn "$errs error line(s) in the last hour — libera logs --errors"
+
+  say "${dim}database${off}"
+  if [ "$DB_MODE" = docker ] && [ -n "$DB_CONTAINER" ]; then
+    if [ "$(docker inspect -f '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null)" = true ]; then ok "container $DB_CONTAINER is running"; else bad "container $DB_CONTAINER is not running — docker start $DB_CONTAINER"; fi
+  fi
+  while IFS=$'\t' read -r level what; do
+    case "$level" in ok) ok "$what" ;; warn) warn "$what" ;; fail) bad "$what" ;; *) bad "$level${what:+ $what}" ;; esac
+  done < <(cli check 2>&1)
+
+  say "${dim}code sandbox${off}"
+  if ! command -v docker >/dev/null 2>&1; then warn "no Docker on this machine — agents cannot run code (install Docker, then: libera sandbox)"
+  elif docker info >/dev/null 2>&1; then ok "Docker answers"
+  else bad "Docker does not answer — systemctl status docker"; fi
+  local img; img=$(env_get SANDBOX_IMAGE); img=${img:-$(sed -n "s/.*SANDBOX_IMAGE', '\([^']*\)'.*/\1/p" "$DIR/server/env.ts" | head -1)}
+  if command -v docker >/dev/null 2>&1 && docker image inspect "$img" >/dev/null 2>&1; then ok "sandbox image $img is there"; else warn "no sandbox image $img — agents cannot run code (libera sandbox builds it)"; fi
+  if grep -qw docker <<<"$(id -nG "$APP_USER" 2>/dev/null)"; then ok "$APP_USER may start sandboxes"; else warn "$APP_USER is not in the docker group — no code sandbox"; fi
+  local stray=0; command -v docker >/dev/null 2>&1 && stray=$(docker ps --filter name=lb-run- --format '{{.RunningFor}}' 2>/dev/null | grep -c -E 'hours|days' || true)
+  [ "${stray:-0}" -eq 0 ] && ok "no sandbox left running for hours" || warn "$stray sandbox container(s) running for hours — docker ps --filter name=lb-run-"
+
+  say "${dim}machine${off}"
+  local free; free=$(df -P "$DIR" | awk 'NR==2 {print int($4/1024/1024)}')
+  local pct; pct=$(df -P "$DIR" | awk 'NR==2 {gsub("%","",$5); print $5}')
+  if [ "$pct" -lt 90 ]; then ok "disk: ${free} GB free (${pct}% used)"; else bad "disk: only ${free} GB free (${pct}% used)"; fi
+  local mem; mem=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+  [ "$mem" -ge 1024 ] && ok "memory: ${mem} MB available" || warn "memory: only ${mem} MB available"
+  ok "Node $(node -v 2>/dev/null) · pnpm $(pnpm -v 2>/dev/null)$(command -v docker >/dev/null 2>&1 && printf ' · Docker %s' "$(docker version --format '{{.Server.Version}}' 2>/dev/null)")"
+
+  say "${dim}secrets on disk${off}"
+  local m
+  m=$(stat -c '%a %U' "$ENV_FILE" 2>/dev/null || echo missing)
+  [ "$m" = "600 $APP_USER" ] && ok ".env is readable by $APP_USER only" || bad ".env is '$m' — chmod 600 and chown $APP_USER"
+  m=$(stat -c '%a' "$DIR/data/secrets/vault.key" 2>/dev/null || echo missing)
+  case "$m" in 600|400) ok "the vault key is readable by $APP_USER only" ;; missing) warn "no vault key yet (made on first use)" ;; *) bad "the vault key is mode $m — chmod 600 $DIR/data/secrets/vault.key" ;; esac
+  [ -f "$DIR/data/secrets/setup-code" ] && warn "no account yet — the setup code is waiting (libera setup-code)"
+
+  say "${dim}reached from outside${off}"
+  local domain; domain=$(state_get DOMAIN)
+  if [ -n "$domain" ]; then
+    if systemctl is-active --quiet caddy; then ok "Caddy is running for $domain"; else bad "Caddy is not running — systemctl status caddy"; fi
+    if curl -fsS --max-time 10 "https://$domain/api/health" >/dev/null 2>&1; then ok "https://$domain answers with a valid certificate"; else bad "https://$domain does not answer with a valid certificate (DNS? ports 80/443? libera logs)"; fi
+  else
+    ok "local only — reach it with: libera tunnel"
+  fi
+  if command -v ufw >/dev/null 2>&1 && grep -q 'Status: active' <<<"$(ufw status 2>/dev/null)"; then ok "firewall (ufw) is on"; else warn "no active firewall (ufw) — the server's provider may filter ports instead"; fi
+
+  say ""
+  [ "$FAILS" -eq 0 ] && say "${green}Nothing wrong found.${off}" || { say "${red}$FAILS problem(s) found.${off}"; exit 1; }
+}
+
+cmd_start() { root; systemctl start "$SVC"; wait_up 90 && ok "running" || die "it did not come up — libera logs --errors"; }
+cmd_stop() { root; systemctl stop "$SVC"; ok "stopped"; }
+cmd_restart() { root; systemctl restart "$SVC"; wait_up 90 && ok "running again" || die "it did not come up — libera logs --errors"; }
+cmd_logs() {
+  root
+  if [ "${1:-}" = --errors ]; then journalctl -u "$SVC" -p warning --since -1d --no-pager | tail -n 200
+  else journalctl -u "$SVC" -n 200 -f; fi
+}
+
+cmd_users() { root; cli users; }
+cmd_password() {
+  root
+  local user='' gen=0
+  for a in "$@"; do case "$a" in --generate) gen=1 ;; *) user=$a ;; esac; done
+  [ -n "$user" ] || { cli users; read -r -p "Whose password? " user </dev/tty; }
+  if [ "$gen" = 1 ]; then cli password "$user" --generate; return; fi
+  local a b
+  read -r -s -p "New password for $user (8+ characters): " a </dev/tty; echo
+  read -r -s -p "Once more: " b </dev/tty; echo
+  [ "$a" = "$b" ] || die "The two did not match. Nothing was changed."
+  printf '%s' "$a" | as_app "node_modules/.bin/tsx scripts/libera-cli.ts password $(printf '%q' "$user") --stdin"
+}
+cmd_signout() { root; [ -n "${1:-}" ] || die "libera signout <username>"; cli signout "$1"; }
+cmd_setup_code() {
+  root
+  if [ -f "$DIR/data/secrets/setup-code" ]; then say "Setup code: ${bold}$(cat "$DIR/data/secrets/setup-code")${off}"; say "Make the first account with it in the app."
+  else say "There is no setup code: an account exists already (libera users)."; fi
+}
+
+caddy_reload() {
+  caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || die "Caddy refused the configuration (caddy validate --config /etc/caddy/Caddyfile)"
+  systemctl enable caddy >/dev/null 2>&1 || true
+  systemctl reload caddy 2>/dev/null || systemctl restart caddy
+}
+cmd_online() {
+  root
+  local domain=${1:-}
+  [ -n "$domain" ] || read -r -p "Domain (its DNS must point at this server): " domain </dev/tty
+  domain=${domain,,}
+  [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "That is not a domain name: $domain"
+  local addrs mine
+  addrs=$(getent ahosts "$domain" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' || true)
+  mine=$(hostname -I 2>/dev/null)
+  [ -n "$addrs" ] || die "$domain does not resolve yet — point its DNS (an A/AAAA record) at this server first"
+  local match=0; for a in $addrs; do [[ " $mine " == *" $a "* ]] && match=1; done
+  if [ "$match" = 0 ]; then
+    warn "$domain points at $addrs; this machine's addresses are: $mine"
+    warn "(behind NAT or a cloud firewall that can still be right — the certificate needs ports 80 and 443 to reach this machine)"
+    confirm "Go on anyway?" || exit 0
+  fi
+  if ! command -v caddy >/dev/null 2>&1; then
+    say "Installing Caddy (the web server that gets and renews the certificate)…"
+    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy >/dev/null || die "Caddy could not be installed from the system's packages — see https://caddyserver.com/docs/install"
+    state_set CADDY_OURS 1
+  fi
+  mkdir -p /etc/caddy
+  printf '# Written by libera — libera local removes it.\n%s {\n\tencode zstd gzip\n\treverse_proxy 127.0.0.1:%s\n}\n' "$domain" "$(port)" > "$CADDY_SITE"
+  local main=/etc/caddy/Caddyfile
+  if [ ! -s "$main" ] || grep -q 'root \* /usr/share/caddy' "$main"; then
+    [ -s "$main" ] && cp "$main" "$main.before-libera"
+    printf 'import %s\n' "$CADDY_SITE" > "$main"
+  elif ! grep -qx "import $CADDY_SITE" "$main"; then
+    cp "$main" "$main.before-libera"; printf '\nimport %s\n' "$CADDY_SITE" >> "$main"
+  fi
+  caddy_reload
+  if command -v ufw >/dev/null 2>&1 && grep -q 'Status: active' <<<"$(ufw status 2>/dev/null)"; then
+    ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; state_set UFW_OPENED 1; ok "firewall: 80 and 443 opened"
+  fi
+  state_set DOMAIN "$domain"
+  env_set PUBLIC_APP_URL "https://$domain"
+  systemctl restart "$SVC"; wait_up 90 || die "Libera did not come back up — libera logs --errors"
+  say "Waiting for the certificate…"
+  for _ in $(seq 1 "${LIBERA_CERT_WAIT:-60}"); do curl -fsS --max-time 5 "https://$domain/api/health" >/dev/null 2>&1 && { ok "https://$domain is online"; return 0; }; sleep 3; done
+  warn "https://$domain does not answer yet. Check that ports 80 and 443 reach this machine (the provider's firewall too), then: libera doctor"
+}
+cmd_local() {
+  root
+  if [ -f "$CADDY_SITE" ]; then
+    rm -f "$CADDY_SITE"
+    local main=/etc/caddy/Caddyfile
+    if grep -qx "import $CADDY_SITE" "$main" 2>/dev/null; then
+      if [ "$(grep -cv '^\s*$' "$main")" -le 1 ] && [ -f "$main.before-libera" ]; then mv "$main.before-libera" "$main"
+      else sed -i "\|^import $CADDY_SITE\$|d" "$main"; fi
+    fi
+    # Caddy put here for Libera alone, back on its own sample page, or with nothing to serve: it is stopped
+    if [ "$(grep -cv '^\s*$' /etc/caddy/Caddyfile 2>/dev/null || echo 0)" -eq 0 ] ||
+      { [ "$(state_get CADDY_OURS)" = 1 ] && grep -q 'root \* /usr/share/caddy' /etc/caddy/Caddyfile; }; then
+      systemctl disable --now caddy >/dev/null 2>&1 || true
+    else caddy_reload; fi
+  fi
+  if [ "$(state_get UFW_OPENED)" = 1 ]; then ufw delete allow 80/tcp >/dev/null 2>&1 || true; ufw delete allow 443/tcp >/dev/null 2>&1 || true; state_set UFW_OPENED 0; ok "firewall: 80 and 443 closed again"; fi
+  state_set DOMAIN ""
+  env_set PUBLIC_APP_URL "http://localhost:$(port)"
+  systemctl restart "$SVC"; wait_up 90 || die "Libera did not come back up — libera logs --errors"
+  ok "on this machine only — reach it with: libera tunnel"
+}
+cmd_port() {
+  root
+  local p=${1:-}
+  [ -n "$p" ] || read -r -p "New port (1024–65535): " p </dev/tty
+  [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1024 ] && [ "$p" -le 65535 ] || die "A port is a number from 1024 to 65535."
+  [ "$p" = "$(port)" ] && { ok "it is on $p already"; return; }
+  grep -q LISTEN <<<"$(ss -ltn "sport = :$p")" && die "Port $p is in use."
+  env_set PORT "$p"
+  local domain; domain=$(state_get DOMAIN)
+  if [ -n "$domain" ] && [ -f "$CADDY_SITE" ]; then sed -i "s/reverse_proxy 127.0.0.1:[0-9]*/reverse_proxy 127.0.0.1:$p/" "$CADDY_SITE"; caddy_reload
+  else env_set PUBLIC_APP_URL "http://localhost:$p"; fi
+  systemctl restart "$SVC"; wait_up 90 && ok "now on 127.0.0.1:$p" || die "it did not come up on $p — libera logs --errors"
+}
+cmd_tunnel() {
+  local p host; p=$(port); host=$(hostname -I 2>/dev/null | awk '{print $1}')
+  say "On your own computer, run:"
+  say ""
+  say "    ssh -N -L $p:127.0.0.1:$p ${SUDO_USER:-${USER:-$(id -un)}}@${host:-this-server}"
+  say ""
+  say "and open http://localhost:$p while it runs. Nothing is opened on the server for it."
+}
+
+db_dump() { # $1 = output file
+  if [ "$DB_MODE" = docker ] && [ -n "$DB_CONTAINER" ]; then docker exec "$DB_CONTAINER" pg_dump -U libera -d libera -Fc > "$1"
+  else as_app 'set -a; . ./.env; set +a; pg_dump "$DATABASE_URL" -Fc' > "$1"; fi
+}
+db_restore() { # $1 = dump file
+  if [ "$DB_MODE" = docker ] && [ -n "$DB_CONTAINER" ]; then docker exec -i "$DB_CONTAINER" pg_restore -U libera -d libera --clean --if-exists --no-owner < "$1"
+  else as_app 'set -a; . ./.env; set +a; pg_restore -d "$DATABASE_URL" --clean --if-exists --no-owner' < "$1"; fi
+}
+cmd_backup() {
+  root
+  local dest=/var/backups/libera files=0
+  for a in "$@"; do case "$a" in --with-files) files=1 ;; *) dest=$a ;; esac; done
+  mkdir -p "$dest"; chmod 700 "$dest"
+  local stamp work out
+  stamp=$(date -u +%Y%m%d-%H%M%S); work=$(mktemp -d); out="$dest/libera-$stamp.tar.gz"
+  db_dump "$work/database.dump"
+  cp -a "$ENV_FILE" "$work/env"
+  local excl=(--exclude=data/sandboxes)
+  [ "$files" = 1 ] && excl=()
+  tar -C "$DIR" -cf "$work/data.tar" "${excl[@]}" data 2>/dev/null || tar -C "$DIR" -cf "$work/data.tar" "${excl[@]}" --ignore-failed-read data
+  printf 'version=%s\nmade=%s\nwith_files=%s\n' "$(version)" "$stamp" "$files" > "$work/about"
+  (umask 077; tar -C "$work" -czf "$out" .)
+  rm -rf "$work"
+  ok "backup: $out ($(du -h "$out" | cut -f1)) — it holds the vault key and .env: keep it as safe as the server"
+}
+cmd_restore() {
+  root
+  local file=${1:-}
+  [ -f "$file" ] || die "libera restore <backup file>"
+  say "${yellow}This replaces the database, the data folder and .env with the backup's.${off}"
+  confirm "Restore $(basename "$file")?" || exit 0
+  local work; work=$(mktemp -d)
+  tar -C "$work" -xzf "$file"
+  [ -f "$work/database.dump" ] && [ -f "$work/data.tar" ] || die "That is not a Libera backup."
+  cmd_backup "/var/backups/libera" >/dev/null && ok "the current state was saved first (/var/backups/libera)"
+  systemctl stop "$SVC"
+  db_restore "$work/database.dump" || warn "pg_restore reported problems (often harmless notices) — check with libera doctor"
+  tar -C "$DIR" -xf "$work/data.tar"
+  cp -a "$work/env" "$ENV_FILE"
+  chown -R "$APP_USER:$APP_USER" "$DIR/data" "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  rm -rf "$work"
+  systemctl start "$SVC"; wait_up 90 && ok "restored and running" || die "restored, but it did not come up — libera logs --errors"
+}
+
+cmd_update() {
+  root
+  [ -d "$DIR/.git" ] || die "This installation was not cloned with git: copy the new files into $DIR, then run: libera restart"
+  local before after
+  before=$(g rev-parse HEAD)
+  cmd_backup >/dev/null && ok "backup made first (/var/backups/libera)"
+  as_app "git fetch --quiet --depth 1 origin && git reset --quiet --hard FETCH_HEAD"
+  after=$(g rev-parse HEAD)
+  [ "$before" = "$after" ] && { ok "already up to date ($(version))"; return; }
+  say "Updating $(g rev-parse --short "$before") → $(g rev-parse --short "$after")…"
+  if as_app "pnpm install --frozen-lockfile --reporter=silent && pnpm build >/dev/null" && systemctl restart "$SVC" && wait_up 120; then
+    ok "updated and running ($(version))"
+  else
+    warn "the new version did not come up — going back to $(g rev-parse --short "$before")"
+    as_app "git reset --quiet --hard $before && pnpm install --frozen-lockfile --reporter=silent && pnpm build >/dev/null"
+    systemctl restart "$SVC"; wait_up 120 && warn "back on the version before; the database backup is in /var/backups/libera" || die "it does not come up on the earlier version either — libera logs --errors"
+    exit 1
+  fi
+}
+cmd_sandbox() { root; usermod -aG docker "$APP_USER"; as_app "pnpm sandbox:build" && ok "sandbox image built" && systemctl restart "$SVC"; }
+
+menu() {
+  cat <<EOF
+${bold}Libera${off} $(version)  ·  $DIR
+
+   1  Status                    9  Put it online (a domain, HTTPS)
+   2  Check everything (doctor) 10  Back to this machine only
+   3  Start                     11  Change the port
+   4  Stop                      12  SSH tunnel command
+   5  Restart                   13  Update
+   6  Logs                      14  Back up
+   7  Users                     15  Restore a backup
+   8  Change a password         16  First-run setup code
+                                17  Sign a user out everywhere
+   0  Quit
+EOF
+  local n; read -r -p "> " n </dev/tty
+  case "$n" in
+    1) cmd_status ;; 2) cmd_doctor ;; 3) cmd_start ;; 4) cmd_stop ;; 5) cmd_restart ;; 6) cmd_logs ;;
+    7) cmd_users ;; 8) cmd_password ;; 9) cmd_online ;; 10) cmd_local ;; 11) cmd_port ;; 12) cmd_tunnel ;;
+    13) cmd_update ;; 14) cmd_backup ;;
+    15) local f; read -r -p "Backup file: " f </dev/tty; cmd_restore "$f" ;;
+    16) cmd_setup_code ;;
+    17) local u; read -r -p "Username: " u </dev/tty; cmd_signout "$u" ;;
+    0|q|"") exit 0 ;;
+    *) die "No such choice: $n" ;;
+  esac
+}
+
+ARGS=("$@")
+case "${1:-}" in
+  "") menu ;;
+  status) cmd_status ;;
+  doctor|check) cmd_doctor ;;
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  restart) cmd_restart ;;
+  logs) shift; cmd_logs "$@" ;;
+  users) cmd_users ;;
+  password|passwd) shift; cmd_password "$@" ;;
+  signout) shift; cmd_signout "$@" ;;
+  setup-code) cmd_setup_code ;;
+  online) shift; cmd_online "$@" ;;
+  local|offline) cmd_local ;;
+  port) shift; cmd_port "$@" ;;
+  tunnel) cmd_tunnel ;;
+  update) cmd_update ;;
+  backup) shift; cmd_backup "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
+  sandbox) cmd_sandbox ;;
+  -h|--help|help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "Unknown: $1 — libera help" ;;
+esac

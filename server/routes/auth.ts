@@ -12,6 +12,7 @@ import {
   setUserName,
 } from '../db'
 import { TERMS_TEXT, TERMS_VERSION, claimInvite, openInvite } from '../lib/invites'
+import { dropSetupCode, setupCodeMatches } from '../lib/setup-code'
 import {
   hashPassword,
   verifyPassword,
@@ -36,13 +37,21 @@ auth.get('/status', async (c) => {
   return c.json(status)
 })
 
-// One-time first-run admin setup. Disabled once any user exists.
+// One-time first-run admin setup. Disabled once any user exists. It needs the setup code the server printed when
+// it started (lib/setup-code): a freshly installed server must not belong to whoever finds it first.
 auth.post('/setup', async (c) => {
   if (await countUsers() > 0) return c.json({ error: 'Setup already completed' }, 403)
   const body = (await c.req.json().catch(() => ({}))) as {
     username?: string
     password?: string
     name?: string
+    setupCode?: string
+  }
+  const key = clientKey(c)
+  if (!loginAllowed(key)) return c.json({ error: 'Too many attempts. Please wait a few minutes and try again.' }, 429)
+  if (!(await setupCodeMatches(body.setupCode))) {
+    recordLoginFailure(key)
+    return c.json({ error: 'That is not the setup code — it is printed in the server’s log when it starts, and kept in data/secrets/setup-code.' }, 403)
   }
   const username = body.username?.trim()
   const password = body.password ?? ''
@@ -52,6 +61,7 @@ auth.post('/setup', async (c) => {
   const { hash, salt } = hashPassword(password)
   const user = await createUser({ username, password_hash: hash, salt, role: 'admin', name: body.name ?? null })
   await claimOrphanData(user.id) // any pre-existing single-user data becomes the admin's
+  await dropSetupCode()
   const { token, expiresAt } = await createSession(user.id)
   await setLastLogin(user.id)
   setSessionCookie(c, token, expiresAt)

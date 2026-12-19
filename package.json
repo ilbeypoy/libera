@@ -38,7 +38,8 @@
     "eodhd:test": "tsx scripts/test-eodhd-usage.ts",
     "agents:test": "tsx scripts/test-agents.ts",
     "table:test": "tsx scripts/test-table.ts && tsx scripts/test-table-live.ts",
-    "connectors:test": "tsx scripts/test-connectors.ts"
+    "connectors:test": "tsx scripts/test-connectors.ts",
+    "secrets:test": "tsx scripts/test-secrets-at-rest.ts"
   },
   "dependencies": {
     "@ghostery/adblocker": "^2.18.0",
@@ -88,11 +89,5 @@
   },
   "engines": {
     "node": ">=20.10"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "better-sqlite3",
-      "esbuild"
-    ]
   }
 }

@@ -11,15 +11,16 @@ export function SignIn() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
+  const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  const ok = username.trim().length > 0 && password.length >= (first ? 8 : 1)
+  const ok = username.trim().length > 0 && password.length >= (first ? 8 : 1) && (!first || code.replace(/[^A-Za-z0-9]/g, '').length === 12)
   const submit = async () => {
     if (!ok || busy) return
     setBusy(true)
     setProblem('')
     try {
-      if (first) await setup(username.trim(), password, name.trim() || undefined)
+      if (first) await setup(username.trim(), password, code.trim(), name.trim() || undefined)
       else await login(username.trim(), password)
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'That did not work')
@@ -43,12 +44,26 @@ export function SignIn() {
         </div>
         <div className="mt-8 space-y-4">
           {first && (
+            <Field label="Setup code" hint="Printed in the server’s log when it started — also in data/secrets/setup-code">
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                className={`${inputCls} font-mono tracking-[0.08em]`}
+                placeholder="XXXX-XXXX-XXXX"
+                autoComplete="one-time-code"
+                autoCapitalize="characters"
+                spellCheck={false}
+                autoFocus
+              />
+            </Field>
+          )}
+          {first && (
             <Field label="Your name" hint="Optional">
               <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} autoComplete="name" />
             </Field>
           )}
           <Field label="Username">
-            <input value={username} onChange={(e) => setUsername(e.target.value)} className={inputCls} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
+            <input value={username} onChange={(e) => setUsername(e.target.value)} className={inputCls} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!first} />
           </Field>
           <Field label="Password" hint={first ? 'At least 8 characters' : undefined}>
             <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" className={inputCls} autoComplete={first ? 'new-password' : 'current-password'} />

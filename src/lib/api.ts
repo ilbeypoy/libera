@@ -74,7 +74,7 @@ export const api = {
   health: () => fetch('/api/health').then((r) => j<Health>(r)),
 
   authStatus: () => fetch('/api/auth/status').then((r) => j<AuthStatus>(r)),
-  setup: (b: { username: string; password: string; name?: string }) =>
+  setup: (b: { username: string; password: string; name?: string; setupCode?: string }) =>
     fetch('/api/auth/setup', jsonInit('POST', b)).then((r) => j<{ user: SessionUser }>(r)),
   login: (b: { username: string; password: string }) =>
     fetch('/api/auth/login', jsonInit('POST', b)).then((r) => j<{ user: SessionUser }>(r)),

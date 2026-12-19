@@ -1,4 +1,6 @@
 import { nanoid } from 'nanoid'
+import { createHash } from 'node:crypto'
+import { openSecret, sealSecret } from './lib/vault'
 import { DEFAULT_MODEL } from '../shared/models'
 import { env } from './env'
 import { prepare, exec, transaction } from './lib/pg'
@@ -574,6 +576,12 @@ export async function initDb(): Promise<void> {
   `)
   // purge expired sessions at boot
   await prepare(`DELETE FROM sessions WHERE expires_at < ?`).run(Date.now())
+  // Sign-in tokens are kept as their SHA-256 only (a copy of the database must not hand anyone a working session
+  // or a paired browser). Ones written before that are turned into theirs in place: nobody is signed out.
+  await exec(`
+    UPDATE sessions SET token = 'h1:' || encode(sha256(convert_to(token, 'UTF8')), 'hex') WHERE token NOT LIKE 'h1:%';
+    UPDATE bridge_tokens SET token = 'h1:' || encode(sha256(convert_to(token, 'UTF8')), 'hex') WHERE token NOT LIKE 'h1:%';
+  `)
 }
 
 /* ── helpers ─────────────────────────────────────────────────── */
@@ -1034,15 +1042,39 @@ export async function getSettings(userId: string): Promise<AppSettings> {
   const row = await stmtGetSettings.get<{ data: string }>(userId)
   return { ...DEFAULT_SETTINGS, ...parseJson<Partial<AppSettings>>(row?.data, {}) }
 }
+// The Telegram bot token is sealed with the server's vault like every other key (it can send in the user's name).
+const SEALED = 'sealed:'
+const telegramContext = (userId: string) => `user:${userId}:telegram:bot-token`
+
 export async function saveSettings(userId: string, patch: Partial<AppSettings>): Promise<AppSettings> {
-  const next = { ...(await getSettings(userId)), ...patch }
+  const p = { ...patch }
+  const tg = typeof p.telegramBotToken === 'string' ? p.telegramBotToken.trim() : ''
+  if (tg && !tg.startsWith(SEALED)) p.telegramBotToken = SEALED + (await sealSecret(tg, telegramContext(userId)))
+  const next = { ...(await getSettings(userId)), ...p }
   await stmtSetSettings.run({ user_id: userId, data: JSON.stringify(next) })
   return next
 }
 /** The user's Telegram bot credentials (server-side only — never sent to the client). */
 export async function getTelegramConfig(userId: string): Promise<{ token: string; chatId: string }> {
   const s = await getSettings(userId)
-  return { token: (s.telegramBotToken ?? '').trim(), chatId: (s.telegramChatId ?? '').trim() }
+  const raw = (s.telegramBotToken ?? '').trim()
+  let token = raw
+  if (raw.startsWith(SEALED)) token = await openSecret(raw.slice(SEALED.length), telegramContext(userId)).catch(() => '')
+  else if (raw) await saveSettings(userId, { telegramBotToken: raw }).catch(() => {}) // one kept in plain text before: sealed now
+  return { token, chatId: (s.telegramChatId ?? '').trim() }
+}
+/** Seal the Telegram tokens that were kept in plain text before (at start; each is also sealed when first read). */
+export async function sealPlainTelegramTokens(): Promise<number> {
+  const rows = await prepare(`SELECT user_id, data FROM user_settings`).all<{ user_id: string; data: string }>()
+  let n = 0
+  for (const r of rows) {
+    const t = parseJson<Partial<AppSettings>>(r.data, {}).telegramBotToken?.trim()
+    if (t && !t.startsWith(SEALED)) {
+      await saveSettings(r.user_id, { telegramBotToken: t })
+      n++
+    }
+  }
+  return n
 }
 
 /* ── projects ────────────────────────────────────────────────── */
@@ -1257,14 +1289,14 @@ export async function createBridgeToken(userId: string, label: string): Promise<
   const token = `lbx_${nanoid(40)}`
   const createdAt = now()
   const clean = (label || 'Device').trim().slice(0, 60) || 'Device'
-  await stmtInsertBridgeToken.run({ id, token, user_id: userId, label: clean, created_at: createdAt })
+  await stmtInsertBridgeToken.run({ id, token: tokenDigest(token), user_id: userId, label: clean, created_at: createdAt })
   return { id, token, label: clean, createdAt }
 }
 
 /** Resolve a device token to its owner (and touch last-seen). Null if unknown. */
 export async function resolveBridgeToken(token: string): Promise<{ id: string; userId: string; label: string } | null> {
   if (!token) return null
-  const r = await stmtResolveBridgeToken.get<{ id: string; user_id: string; label: string }>(token)
+  const r = await stmtResolveBridgeToken.get<{ id: string; user_id: string; label: string }>(tokenDigest(token))
   if (!r) return null
   await stmtTouchBridgeToken.run({ id: r.id, ts: now() })
   return { id: r.id, userId: r.user_id, label: r.label }
@@ -1401,6 +1433,10 @@ export async function countAdmins(): Promise<number> {
   const r = await stmtCountAdmins.get<{ n: number }>()
   return r?.n ?? 0
 }
+/** A new password for a user (and every other session of theirs is signed out by the caller). */
+export async function setUserPassword(id: string, passwordHash: string, salt: string): Promise<boolean> {
+  return (await prepare(`UPDATE users SET password_hash = ?, salt = ? WHERE id = ?`).run(passwordHash, salt, id)).rowCount > 0
+}
 export async function listUsers(): Promise<User[]> {
   return (await stmtListUsers.all<UserRow>()).map(toUser)
 }
@@ -1527,25 +1563,34 @@ export async function usageByBilling(userId: string, since: number): Promise<Rec
   }
   return out
 }
+/** What is kept of a sign-in token: its SHA-256 (the token itself lives only in the user's cookie / extension). */
+export const tokenDigest = (token: string) => `h1:${createHash('sha256').update(token, 'utf8').digest('hex')}`
+
 export async function createSession(userId: string): Promise<{ token: string; expiresAt: number }> {
   const token = nanoid(32)
   const ts = now()
   const expiresAt = ts + SESSION_TTL_MS
-  await stmtInsertSession.run({ token, user_id: userId, created_at: ts, expires_at: expiresAt })
+  await stmtInsertSession.run({ token: tokenDigest(token), user_id: userId, created_at: ts, expires_at: expiresAt })
   return { token, expiresAt }
 }
 export async function getSessionUser(token: string): Promise<SessionUser | null> {
-  const s = await stmtGetSession.get<{ user_id: string; expires_at: number }>(token)
+  if (!token) return null
+  const key = tokenDigest(token)
+  const s = await stmtGetSession.get<{ user_id: string; expires_at: number }>(key)
   if (!s) return null
   if (s.expires_at < now()) {
-    await stmtDeleteSession.run(token)
+    await stmtDeleteSession.run(key)
     return null
   }
   const u = await stmtUserById.get<UserRow>(s.user_id)
   return u ? toSessionUser(u) : null
 }
 export async function deleteSession(token: string): Promise<void> {
-  await stmtDeleteSession.run(token)
+  await stmtDeleteSession.run(tokenDigest(token))
+}
+/** Sign a user out everywhere — but in `keep` (the session they are using now). */
+export async function deleteOtherSessions(userId: string, keep?: string): Promise<void> {
+  await prepare(`DELETE FROM sessions WHERE user_id = ? AND token <> ?`).run(userId, keep ? tokenDigest(keep) : '')
 }
 export async function claimOrphanData(userId: string): Promise<void> {
   await stmtClaimChats.run(userId)

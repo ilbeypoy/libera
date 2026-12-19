@@ -113,7 +113,7 @@ interface State {
 
   init: () => Promise<void>
   login: (username: string, password: string) => Promise<void>
-  setup: (username: string, password: string, name?: string) => Promise<void>
+  setup: (username: string, password: string, setupCode: string, name?: string) => Promise<void>
   logout: () => Promise<void>
   refresh: () => Promise<void>
   saveSettings: (p: Partial<AppSettings>) => Promise<void>
@@ -482,8 +482,8 @@ export const useDemo = create<State>((set, get) => {
       set({ user: status.user })
       await afterSignIn()
     },
-    setup: async (username, password, name) => {
-      await api.setup({ username, password, name })
+    setup: async (username, password, setupCode, name) => {
+      await api.setup({ username, password, name, setupCode })
       const status = await api.authStatus()
       set({ user: status.user, setupRequired: false })
       await afterSignIn()
