@@ -404,17 +404,27 @@ gives no personalised investment advice.
 under MiFID II or from the FCA. Nothing here is investment advice, a personal recommendation, investment
 research or a financial promotion.
 
-**Türkiye.** *Libera* "özgür" demektir ve kişisel bir hobi projesi olarak yayımlanmaktadır. **Libera bir banka değildir** (bir kurulumun çalıştığı internet
-adresi ne olursa olsun); banka gibi faaliyet göstermez, mevduat veya katılım fonu kabul etmez, kimsenin parasını ya da sermaye
-piyasası aracını saklamaz, kredi vermez, ödeme hizmeti sunmaz ve hiçbir kurumdan alınmış bir faaliyet izni
-yoktur. Bu yazılımın yazarları Sermaye Piyasası Kurulu'ndan yetki almış bir yatırım kuruluşu değildir;
-yatırım danışmanlığı, portföy yöneticiliği veya emir iletimine aracılık hizmeti sunmaz. Yazılımın, yapay
-zekâ ajanlarının ve belgelerinin ürettiği hiçbir içerik yatırım tavsiyesi değildir; yalnızca eğitim,
-araştırma ve kişisel kullanım amacıyla sunulmaktadır. Tüm yatırım kararları ve bunların sonuçları
-kullanıcıya aittir; yazarlar kullanıcının elde edeceği kazançtan veya uğrayacağı zarardan sorumlu değildir.
-Kopya işlem özelliği karşılıksızdır: herhangi bir ücret, komisyon, kâr payı veya başka bir menfaat
-karşılığında kullanılamaz, düzenli uğraşı, ticari veya mesleki faaliyet hâline getirilemez. Sermaye Piyasası
-Kurulu'nun III-37.1 sayılı Tebliği'nin EK/3'ünde yer alan uyarı notu şöyledir:
+A note in Turkish follows at the end of this page.
+
+## 15. Changes
+
+This page can change with the software. The version that ships with the copy you run is the one that
+applies to it. The terms shown inside the application (when an account is created, when someone is invited
+to copy you, when a copy is started) carry their own version, which is recorded with your acceptance.
+
+## Türkçe
+
+*Libera* "özgür" demektir ve kişisel bir hobi projesi olarak yayımlanmaktadır. **Libera bir banka değildir**
+(bir kurulumun çalıştığı internet adresi ne olursa olsun); banka gibi faaliyet göstermez, mevduat veya katılım
+fonu kabul etmez, kimsenin parasını ya da sermaye piyasası aracını saklamaz, kredi vermez, ödeme hizmeti
+sunmaz ve hiçbir kurumdan alınmış bir faaliyet izni yoktur. Bu yazılımın yazarları Sermaye Piyasası
+Kurulu'ndan yetki almış bir yatırım kuruluşu değildir; yatırım danışmanlığı, portföy yöneticiliği veya emir
+iletimine aracılık hizmeti sunmaz. Yazılımın, yapay zekâ ajanlarının ve belgelerinin ürettiği hiçbir içerik
+yatırım tavsiyesi değildir; yalnızca eğitim, araştırma ve kişisel kullanım amacıyla sunulmaktadır. Tüm yatırım
+kararları ve bunların sonuçları kullanıcıya aittir; yazarlar kullanıcının elde edeceği kazançtan veya
+uğrayacağı zarardan sorumlu değildir. Kopya işlem özelliği karşılıksızdır: herhangi bir ücret, komisyon, kâr
+payı veya başka bir menfaat karşılığında kullanılamaz, düzenli uğraşı, ticari veya mesleki faaliyet hâline
+getirilemez. Sermaye Piyasası Kurulu'nun III-37.1 sayılı Tebliği'nin EK/3'ünde yer alan uyarı notu şöyledir:
 
 > "Burada yer alan yatırım bilgi, yorum ve tavsiyeleri yatırım danışmanlığı kapsamında değildir. Yatırım
 > danışmanlığı hizmeti, yetkili kuruluşlar tarafından kişilerin risk ve getiri tercihleri dikkate alınarak
@@ -426,12 +436,6 @@ Tarayıcı eklentisiyle okunan internet siteleri ve bağlanan yapay zekâ hesab�
 tabidir; bu koşullara uymak ve yapay zekâ sağlayıcısına gönderilen veriler kullanıcının sorumluluğundadır.
 Başkaları için bir kurulum işleten kişi, kişisel verilerin korunmasına ilişkin mevzuat da dahil olmak üzere
 o kurulumdan doğan tüm yükümlülüklerden kendisi sorumludur.
-
-## 15. Changes
-
-This page can change with the software. The version that ships with the copy you run is the one that
-applies to it. The terms shown inside the application (when an account is created, when someone is invited
-to copy you, when a copy is started) carry their own version, which is recorded with your acceptance.
 
 ## Sources
 

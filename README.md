@@ -16,7 +16,7 @@
 > accept them, do not use it.
 >
 > **Türkçe:** Libera bir banka değildir ve yatırım tavsiyesi vermez; kişisel bir hobi projesidir. Tüm
-> kararlar, kazançlar ve zararlar kullanıcıya aittir. Ayrıntı: [Türkiye notu](DISCLAIMER.md#14-country-notes).
+> kararlar, kazançlar ve zararlar kullanıcıya aittir. Ayrıntı: [Türkçe not](DISCLAIMER.md#türkçe).
 
 Self-hosted AI agents for your own investing: research, a live view of your brokerage accounts, an order
 ticket, plans that run by themselves, and private copy trading between people who each keep their own
